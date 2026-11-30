@@ -69,6 +69,9 @@ if (-not $isAdmin) {
 
 $ErrorActionPreference = "Stop"
 $Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+$Hostname = $env:COMPUTERNAME
+if ($IsMacOS -or $IsLinux) { $Hostname = hostname }
+if (-not $Hostname) { $Hostname = "localhost" }
 
 # Security Level Definitions
 $MinMaxAge = 31536000
@@ -170,13 +173,13 @@ function Write-LogMessage {
         $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
         $logEntry = "[$timestamp] $Message"
         if ($NoNewline) {
-            Write-Host $Message -ForegroundColor $Color -No Newline
+            Write-Host $Message -ForegroundColor $Color -NoNewline
         }
         else {
             Write-Host $Message -ForegroundColor $Color
         }
         
-        if ($LogFile -ne "") {
+        if ($LogFile) {
             try {
                 Add-Content -Path $LogFile -Value $logEntry -ErrorAction SilentlyContinue
             }

@@ -1889,6 +1889,11 @@ try {
             
             Write-LogMessage "+------------------------------------------------------------------------------+" -Color Cyan
             
+            # Calculate percentages for summary display
+            $compliantPct = if ($processedCount -gt 0) { [math]::Round(($compliantCount / $processedCount) * 100, 1) } else { 0 }
+            $nonCompliantPct = if ($processedCount -gt 0) { [math]::Round(($nonCompliantCount / $processedCount) * 100, 1) } else { 0 }
+            $notConfiguredPct = if ($processedCount -gt 0) { [math]::Round(($notConfiguredCount / $processedCount) * 100, 1) } else { 0 }
+            
             Write-Host " Files Scanned:  " -ForegroundColor Cyan -NoNewline
             Write-Host ("$processedCount".PadLeft(37)) -ForegroundColor White -NoNewline
             Write-Host "|" -ForegroundColor Cyan

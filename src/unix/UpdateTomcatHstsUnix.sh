@@ -421,16 +421,15 @@ audit_hsts_headers() {
     
     log_message "Found $header_count HSTS header definition(s)"
     
-    # Initialize counts
-    local compliant_count=0
-    local non_compliant_count=0
-    local is_correct=1
-    local details=""
-    
     # Check each header for compliance
     local compliant_headers=()
     local non_compliant_headers=()
     local weak_headers=()
+    
+    # Initialize max_age tracking for audit results
+    local max_age_val=""
+    local include_subdomains_val=""
+    local preload_val=""
     
     # Check for filter-based HSTS configuration (Tomcat specific)
     if echo "$config_content" | grep -qi "hstsMaxAgeSeconds"; then
