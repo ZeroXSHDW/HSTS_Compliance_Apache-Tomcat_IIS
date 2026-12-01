@@ -3,7 +3,8 @@
 # Comprehensive test runner for HSTS Compliance Suite
 # Runs all tests and validates results
 
-set -e
+# Don't use set -e as we need to catch command failures
+# and check their exit codes for testing purposes
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
@@ -153,16 +154,15 @@ EOF
 touch "$TEST_CONF_DIR/server.xml"
 
 # Run audit mode
-if "$PROJECT_ROOT/src/unix/UpdateTomcatHstsUnix.sh" --mode audit --custom-conf="$TEST_CONF_DIR" > /dev/null 2>&1; then
-    log_test_result "HSTS_Audit" "PASS" "Audit mode executes successfully"
-else
-    # Exit code 1 is expected for non-compliant configs
-    if [[ $? -eq 1 ]]; then
+    audit_exit_code=0
+    "$PROJECT_ROOT/src/unix/UpdateTomcatHstsUnix.sh" --mode audit --custom-conf="$TEST_CONF_DIR" > /dev/null 2>&1 || audit_exit_code=$?
+    if [[ $audit_exit_code -eq 0 ]]; then
+        log_test_result "HSTS_Audit" "PASS" "Audit mode executes successfully"
+    elif [[ $audit_exit_code -eq 1 ]]; then
         log_test_result "HSTS_Audit" "PASS" "Audit mode correctly identifies non-compliant config"
     else
-        log_test_result "HSTS_Audit" "FAIL" "Audit mode failed unexpectedly"
+        log_test_result "HSTS_Audit" "FAIL" "Audit mode failed unexpectedly (exit code: $audit_exit_code)"
     fi
-fi
 
 # Cleanup
 rm -rf "$TEST_TEMP_DIR"

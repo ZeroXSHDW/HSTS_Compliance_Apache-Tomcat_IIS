@@ -278,24 +278,45 @@ load_config() {
 # Function: Find all HSTS header definitions in configuration
 # Parameters: config_content
 # Returns: Array of HSTS header locations and details
+# Each filter block with HSTS config counts as 1 header
+# Direct Strict-Transport-Security headers count as 1 header each
 find_all_hsts_headers() {
     local config_content="$1"
     local headers=()
     local line_num=1
+    local in_filter=0
+    local filter_has_hsts=0
     
-    # Search for various HSTS patterns
     while IFS= read -r line; do
-        # Check for Strict-Transport-Security in header name/value
-        if echo "$line" | grep -qi "Strict-Transport-Security"; then
-            headers+=("$line_num:$line")
+        # Check for filter-container start
+        if echo "$line" | grep -qE '<\s*filter\s*>|<\s*filter-mapping\s*>'; then
+            in_filter=1
+            filter_has_hsts=0
         fi
-        # Check for hstsMaxAgeSeconds (Tomcat filter parameter)
-        if echo "$line" | grep -qi "hstsMaxAgeSeconds\|hstsIncludeSubDomains"; then
-            headers+=("$line_num:$line")
-        fi
-        # Check for HSTS in filter names
-        if echo "$line" | grep -qi "HstsHeaderFilter\|httpHeaderSecurity"; then
-            headers+=("$line_num:$line")
+        
+        if [[ $in_filter -eq 1 ]]; then
+            # Check for HSTS-related content within filter (but not param-name lines)
+            if echo "$line" | grep -qi 'hstsMaxAgeSeconds\|hstsIncludeSubDomains\|hstsPreload\|HttpHeaderSecurityFilter\|HstsHeaderFilter'; then
+                if ! echo "$line" | grep -qi 'param-name'; then
+                    filter_has_hsts=1
+                fi
+            fi
+            # Check for closing tag
+            if echo "$line" | grep -q '</filter>\|</filter-mapping>'; then
+                if [[ $filter_has_hsts -eq 1 ]]; then
+                    headers+=("$line_num:filter:found")
+                fi
+                in_filter=0
+                filter_has_hsts=0
+            fi
+        else
+            # Check for direct Strict-Transport-Security headers
+            if echo "$line" | grep -qi 'Strict-Transport-Security'; then
+                # Skip if it's part of a filter configuration
+                if ! echo "$line" | grep -qi 'hstsMaxAgeSeconds\|hstsIncludeSubDomains\|HttpHeaderSecurityFilter\|HstsHeaderFilter'; then
+                    headers+=("$line_num:header:$line")
+                fi
+            fi
         fi
         line_num=$((line_num + 1))
     done <<< "$config_content"

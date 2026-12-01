@@ -5,8 +5,9 @@
 
 set -e
 
-TEST_DIR="$(pwd)/tests/EnhancedAuditTest"
-SCRIPT_PATH="$(dirname "$0")/../../src/unix/UpdateTomcatHstsUnix.sh"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TEST_DIR="$SCRIPT_DIR/EnhancedAuditTest"
+UNIX_SCRIPT="$SCRIPT_DIR/../../src/unix/UpdateTomcatHstsUnix.sh"
 LOG_FILE="$TEST_DIR/verification.log"
 
 mkdir -p "$TEST_DIR/conf"
@@ -26,7 +27,7 @@ run_audit() {
     echo "Apache Tomcat Version 9.0.50" > "$TEST_DIR/RELEASE-NOTES"
     
     # Run audit mode
-    "$SCRIPT_PATH" --mode audit --custom-conf="$TEST_DIR/conf" --log-file="$audit_log" > /dev/null 2>&1 || true
+    "$UNIX_SCRIPT" --mode audit --custom-conf="$TEST_DIR/conf" --log-file="$audit_log" > /dev/null 2>&1 || true
     
     echo "$audit_log"
 }

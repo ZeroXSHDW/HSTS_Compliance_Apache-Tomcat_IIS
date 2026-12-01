@@ -4,11 +4,13 @@
 # Tests HSTS patching script for Tomcat on Unix/Linux
 # Tests UpdateTomcatHstsUnix.sh
 
-set -e
+# Don't use set -e as we need to catch command failures
+# and check their exit codes for testing purposes
 
-LOG_FILE="$(pwd)/TestHstsUnix.log"
-TEST_DIR="$(pwd)/tests/HstsTest"
-BACKUP_DIR="$(pwd)/tests/HstsTestBackup"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LOG_FILE="$SCRIPT_DIR/TestHstsUnix.log"
+TEST_DIR="$SCRIPT_DIR/HstsTest"
+BACKUP_DIR="$SCRIPT_DIR/HstsTestBackup"
 SCRIPT_PATH="$(dirname "$0")/../../src/unix/UpdateTomcatHstsUnix.sh"
 
 # Function to write log messages
