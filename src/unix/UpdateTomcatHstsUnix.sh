@@ -288,21 +288,22 @@ find_all_hsts_headers() {
     local filter_has_hsts=0
     
     while IFS= read -r line; do
-        # Check for filter-container start
-        if echo "$line" | grep -qE '<\s*filter\s*>|<\s*filter-mapping\s*>'; then
+        # Check for filter-container start (handle both single-line and multi-line)
+        if echo "$line" | grep -qE '<filter\s*>' || echo "$line" | grep -qE '<filter-mapping\s*>'; then
             in_filter=1
             filter_has_hsts=0
         fi
         
         if [[ $in_filter -eq 1 ]]; then
             # Check for HSTS-related content within filter (but not param-name lines)
-            if echo "$line" | grep -qi 'hstsMaxAgeSeconds\|hstsIncludeSubDomains\|hstsPreload\|HttpHeaderSecurityFilter\|HstsHeaderFilter'; then
-                if ! echo "$line" | grep -qi 'param-name'; then
+            # Use -qi for case-insensitive matching; avoid matching param-name lines
+            if echo "$line" | grep -qiE 'hstsMaxAgeSeconds|hstsIncludeSubDomains|hstsPreload|HttpHeaderSecurityFilter|HstsHeaderFilter'; then
+                if ! echo "$line" | grep -qiE 'param-name'; then
                     filter_has_hsts=1
                 fi
             fi
             # Check for closing tag
-            if echo "$line" | grep -q '</filter>\|</filter-mapping>'; then
+            if echo "$line" | grep -qE '</filter>|</filter-mapping>'; then
                 if [[ $filter_has_hsts -eq 1 ]]; then
                     headers+=("$line_num:filter:found")
                 fi
@@ -311,9 +312,9 @@ find_all_hsts_headers() {
             fi
         else
             # Check for direct Strict-Transport-Security headers
-            if echo "$line" | grep -qi 'Strict-Transport-Security'; then
-                # Skip if it's part of a filter configuration
-                if ! echo "$line" | grep -qi 'hstsMaxAgeSeconds\|hstsIncludeSubDomains\|HttpHeaderSecurityFilter\|HstsHeaderFilter'; then
+            # Skip if part of filter configuration (contains HSTS-related param names)
+            if echo "$line" | grep -qiE 'Strict-Transport-Security'; then
+                if ! echo "$line" | grep -qiE 'hstsMaxAgeSeconds|hstsIncludeSubDomains|HttpHeaderSecurityFilter|HstsHeaderFilter'; then
                     headers+=("$line_num:header:$line")
                 fi
             fi
@@ -336,10 +337,20 @@ find_all_hsts_headers() {
 is_compliant_header() {
     local header_value="$1"
     
+    # Guard against empty or whitespace-only values
+    if [[ -z "$header_value" ]] || [[ "$header_value" =~ ^[[:space:]]*$ ]]; then
+        return 1  # Empty header is non-compliant
+    fi
+    
     # Check for max-age directive
     local max_age=$(echo "$header_value" | grep -oi "max-age=[0-9]\+" | head -1 | cut -d= -f2)
     if [[ -z "$max_age" ]]; then
         return 1  # Missing max-age is non-compliant
+    fi
+    
+    # Check that max_age is a valid number before comparison
+    if ! [[ "$max_age" =~ ^[0-9]+$ ]]; then
+        return 1  # Invalid max-age value
     fi
     
     # Check for max-age against target level
@@ -593,32 +604,39 @@ remove_all_hsts_configs() {
     echo "$config_content" > "$temp_xml"
     
     # Remove filter and filter-mapping blocks containing HSTS keywords
-    # Use a more robust approach that handles single-line and multi-line blocks
-    # We use sed to first normalize potential single-line blocks into multi-line for easier processing
-    # but that might be overkill. A better awk script that checks for closing tags on the same line:
+    # Robust awk script that handles both single-line and multi-line blocks
+    # Safely excludes only HSTS-related filters while preserving other content
     awk '
-    {
-        if (/<filter>|<filter-mapping>/) {
-            block = $0
-            if (/<filter>.*<\/filter>|<filter-mapping>.*<\/filter-mapping>/) {
-                # Single line block
-                if (block !~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org\.apache\.catalina\.filters\.HttpHeaderSecurityFilter/) {
-                    print block
-                }
-            } else {
-                # Multi-line block
-                found = (block ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org\.apache\.catalina\.filters\.HttpHeaderSecurityFilter/)
-                while ((getline line) > 0) {
-                    block = block "\n" line
-                    if (line ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org\.apache\.catalina\.filters\.HttpHeaderSecurityFilter/) found = 1
-                    if (line ~ /<\/filter>|<\/filter-mapping>/) break
-                }
-                if (!found) print block
+    BEGIN { found_in_block = 0 }
+    
+    # When we encounter a filter or filter-mapping opening tag
+    /<filter>|<filter-mapping>/ {
+        # Check if this is a single-line block (has closing tag on same line)
+        if (/<filter>.*<\/filter>|<filter-mapping>.*<\/filter-mapping>/) {
+            # Single-line block: only print if it does NOT contain HSTS keywords
+            if ($0 !~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org\.apache\.catalina\.filters\.HttpHeaderSecurityFilter/) {
+                print $0
             }
-        } else {
-            print $0
+            next
+        }
+        
+        # Multi-line block: collect lines until closing tag
+        found_in_block = 0
+        block = $0
+        while ((getline line) > 0) {
+            block = block "\n" line
+            if (line ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org\.apache\.catalina\.filters\.HttpHeaderSecurityFilter/) found_in_block = 1
+            if (line ~ /<\/filter>|<\/filter-mapping>/) break
+        }
+        
+        # Only print if no HSTS keywords were found in the block
+        if (!found_in_block) {
+            print block
         }
     }
+    
+    # Print all other lines unchanged
+    !/<filter>|<filter-mapping>/ { print }
     ' "$temp_xml" > "$output_file"
     
     rm -f "$temp_xml"
