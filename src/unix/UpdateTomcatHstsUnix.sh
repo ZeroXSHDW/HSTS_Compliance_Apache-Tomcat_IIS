@@ -659,7 +659,135 @@ apply_compliant_hsts() {
     local output_file="$3"
     local filename=$(basename "$config_path")
     
-    # First, remove all existing HSTS configurations
+    # Check for dry-run mode - preview only, no file modifications
+    if [[ "$DRY_RUN" == "true" ]]; then
+        # Apply compliant configuration to output_file for preview (without modifying config_path)
+        # But we still need to process the content for the preview
+        local temp_file=$(mktemp) || {
+            log_error "Failed to create temporary file"
+            return 1
+        }
+        TEMP_FILES+=("$temp_file")
+        
+        # Remove all existing HSTS configurations for preview
+        remove_all_hsts_configs "$config_content" "$temp_file"
+        local cleaned_content=$(cat "$temp_file")
+        rm -f "$temp_file"
+        
+        # Check if file is XML
+        local is_xml=0
+        local first_line_cleaned=$(echo "$cleaned_content" | head -n 1)
+        if echo "$first_line_cleaned" | grep -q "<?xml" 2>/dev/null; then
+            is_xml=1
+        fi
+        
+        if [[ $is_xml -eq 1 ]]; then
+            # XML-based configuration (web.xml, context.xml, server.xml)
+            if [[ "$filename" == "web.xml" ]] || [[ "$filename" == "context.xml" ]] || echo "$filename" | grep -q "web\.xml$" || echo "$filename" | grep -q "context\.xml$"; then
+                # Add compliant filter configuration
+                local filter_block="    <filter>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <init-param>
+            <param-name>hstsMaxAgeSeconds</param-name>
+            <param-value>$MIN_MAX_AGE</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsIncludeSubDomains</param-name>
+            <param-value>$REQUIRE_SUBDOMAINS</param-value>"
+                
+                if [[ "$REQUIRE_PRELOAD" == "true" ]]; then
+                    filter_block="$filter_block
+        <init-param>
+            <param-name>hstsPreload</param-name>
+            <param-value>true</param-value>
+        </init-param>"
+                fi
+                
+                filter_block="$filter_block
+    </filter>
+    <filter-mapping>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>"
+                
+                # Insert before closing tag with proper indentation
+                local temp_filter=$(mktemp) || {
+                    log_error "Failed to create temporary file for filter configuration"
+                    rm -f "$temp_file"
+                    return 1
+                }
+                TEMP_FILES+=("$temp_filter")
+                printf '%s\n' "$filter_block" > "$temp_filter"
+                
+                if echo "$cleaned_content" | grep -q "</web-app>"; then
+                    # Use perl for reliable multi-line insertion before closing tag
+                    if command -v perl > /dev/null 2>&1; then
+                        perl -pe "s|</web-app>|$(cat "$temp_filter")\n</web-app>|" <<< "$cleaned_content" > "$output_file"
+                    else
+                        # Fallback: build full content manually
+                        local before_tag="${cleaned_content%</web-app>*}"
+                        local after_tag="</web-app>${cleaned_content#*</web-app>}"
+                        {
+                            printf '%s' "$before_tag"
+                            cat "$temp_filter"
+                            printf '\n%s\n' "$after_tag"
+                        } > "$output_file"
+                    fi
+                elif echo "$cleaned_content" | grep -q "</Context>"; then
+                    if command -v perl > /dev/null 2>&1; then
+                        perl -pe "s|</Context>|$(cat "$temp_filter")\n</Context>|" <<< "$cleaned_content" > "$output_file"
+                    else
+                        local before_tag="${cleaned_content%</Context>*}"
+                        local after_tag="</Context>${cleaned_content#*</Context>}"
+                        {
+                            printf '%s' "$before_tag"
+                            cat "$temp_filter"
+                            printf '\n%s\n' "$after_tag"
+                        } > "$output_file"
+                    fi
+                else
+                    # Fallback: append to end
+                    {
+                        echo "$cleaned_content"
+                        cat "$temp_filter"
+                    } > "$output_file"
+                fi
+                # Temp file will be cleaned up by trap on exit
+                
+                # Validate the generated XML
+                if ! validate_xml "$output_file" 2>/dev/null; then
+                    log_error "Generated XML is invalid. Attempting to fix..."
+                    # Try to fix common issues
+                    if ! grep -q "<?xml" "$output_file"; then
+                        {
+                            echo '<?xml version="1.0" encoding="UTF-8"?>'
+                            cat "$output_file"
+                        } > "${output_file}.tmp" && mv "${output_file}.tmp" "$output_file"
+                    fi
+                fi
+            else
+                # For server.xml, we might need a different approach
+                # For now, add as comment with instructions
+                log_message "WARNING: server.xml detected. HSTS should be configured in web.xml or context.xml for best results."
+                echo "$cleaned_content" > "$output_file"
+            fi
+        else
+            # Non-XML configuration - append compliant header
+            {
+                echo "$cleaned_content"
+                echo ""
+                echo "# HSTS Header Configuration"
+                echo "Strict-Transport-Security: $RECOMMENDED_HSTS"
+            } > "$output_file"
+        fi
+        
+        # Clean up temp files
+        rm -f "$temp_file"
+        return 0
+    fi
+    
+    # Normal mode: apply compliant configuration (full logic without DRY_RUN check)
     local temp_file=$(mktemp) || {
         log_error "Failed to create temporary file"
         return 1
@@ -893,7 +1021,80 @@ configure_hsts_headers() {
     local success=1
     local message=""
     
-    # Apply compliant configuration
+    # Check for dry-run mode - preview only, no file modifications
+    if [[ "$DRY_RUN" == "true" ]]; then
+        # In dry-run mode, generate the preview configuration and show diff,
+        # but never write to the actual config file
+        local preview_temp=$(mktemp) || {
+            log_error "Failed to create temporary file for preview"
+            CONFIGURE_RESULT="Failed to create temporary file for preview"
+            return 1
+        }
+        TEMP_FILES+=("$preview_temp")
+        
+        # Apply compliant configuration to the preview temp file
+        if ! apply_compliant_hsts "$config_content" "$config_path" "$preview_temp"; then
+            message="Failed to generate compliant HSTS configuration"
+            CONFIGURE_RESULT="$message"
+            rm -f "$preview_temp"
+            return 1
+        fi
+        
+        # Verify the configuration was applied to the preview
+        local new_content=$(cat "$preview_temp")
+        local has_filter_config=false
+        local has_direct_header=false
+        
+        # Check for filter-based configuration (hstsMaxAgeSeconds)
+        if echo "$new_content" | grep -qi "hstsMaxAgeSeconds"; then
+            if echo "$new_content" | grep -q "$MIN_MAX_AGE"; then
+                has_filter_config=true
+            fi
+        fi
+        
+        # Check for direct header configuration
+        if echo "$new_content" | grep -qi "max-age=$MIN_MAX_AGE\\|max-age: *$MIN_MAX_AGE"; then
+            has_direct_header=true
+        fi
+        
+        # At least one configuration method must be present
+        if [[ "$has_filter_config" == "false" ]] && [[ "$has_direct_header" == "false" ]]; then
+            message="Failed to apply compliant HSTS configuration - verification failed (expected max-age=$MIN_MAX_AGE)"
+            CONFIGURE_RESULT="$message"
+            rm -f "$preview_temp"
+            return 1
+        fi
+        
+        if [[ "$REQUIRE_SUBDOMAINS" == "true" ]]; then
+            if ! echo "$new_content" | grep -qi "hstsIncludeSubDomains.*true\|includeSubDomains"; then
+                message="Failed to apply compliant HSTS configuration - includeSubDomains not found"
+                CONFIGURE_RESULT="$message"
+                rm -f "$preview_temp"
+                return 1
+            fi
+        fi
+        
+        message="DRY RUN: Would apply compliant HSTS configuration (see diff below)"
+        log_message "$message"
+        if command -v diff >/dev/null 2>&1; then
+            diff -u "$config_path" "$preview_temp" || true
+        else
+            log_message "Preview of changes (diff command not available):"
+            log_message "--- Original file ---"
+            head -20 "$config_path" | while IFS= read -r line; do
+                log_message "$line"
+            done
+            log_message "--- Modified file ---"
+            head -20 "$preview_temp" | while IFS= read -r line; do
+                log_message "$line"
+            done
+        fi
+        CONFIGURE_RESULT="$message"
+        rm -f "$preview_temp"
+        return 0
+    fi
+    
+    # Normal mode: apply compliant configuration (with full atomic operations)
     if ! apply_compliant_hsts "$config_content" "$config_path" "$temp_file"; then
         message="Failed to generate compliant HSTS configuration"
         CONFIGURE_RESULT="$message"
@@ -933,136 +1134,101 @@ configure_hsts_headers() {
         fi
     fi
     
-    if [[ "$DRY_RUN" == "true" ]]; then
-        message="DRY RUN: Would apply compliant HSTS configuration (see diff below)"
-        log_message "$message"
-        if command -v diff >/dev/null 2>&1; then
-            diff -u "$config_path" "$temp_file" || true
-        else
-            log_message "Preview of changes (diff command not available):"
-            log_message "--- Original file ---"
-            head -20 "$config_path" | while IFS= read -r line; do
-                log_message "$line"
-            done
-            log_message "--- Modified file ---"
-            head -20 "$temp_file" | while IFS= read -r line; do
-                log_message "$line"
-            done
+    # Validate XML before writing (if it's an XML file)
+    if echo "$new_content" | head -1 | grep -q "<?xml"; then
+        if ! validate_xml "$temp_file" 2>/dev/null; then
+            log_error "Generated XML failed validation. Aborting to prevent corruption."
+            CONFIGURE_RESULT="XML validation failed - configuration not applied"
+            return 1
         fi
-        CONFIGURE_RESULT="$message"
-        return 0
-    else
-        # Validate XML before writing (if it's an XML file)
-        if echo "$new_content" | head -1 | grep -q "<?xml"; then
-            if ! validate_xml "$temp_file" 2>/dev/null; then
-                log_error "Generated XML failed validation. Aborting to prevent corruption."
-                CONFIGURE_RESULT="XML validation failed - configuration not applied"
-                return 1
-            fi
+    fi
+    
+    # Preserve original file permissions, ownership, and SELinux context
+    local original_perms=""
+    local original_owner=""
+    local original_selinux_context=""
+    
+    # Get original permissions (platform-independent approach)
+    if command -v stat > /dev/null 2>&1; then
+        # Try GNU stat first (Linux)
+        original_perms=$(stat -c '%a' "$config_path" 2>/dev/null) || \
+        # Fallback to BSD stat (macOS/BSD)
+        original_perms=$(stat -f '%A' "$config_path" 2>/dev/null) || true
+        
+        # Get original owner
+        original_owner=$(stat -c '%U:%G' "$config_path" 2>/dev/null) || \
+        original_owner=$(stat -f '%Su:%Sg' "$config_path" 2>/dev/null) || true
+    fi
+    
+    # Get SELinux context if SELinux is enabled
+    if command -v getenforce > /dev/null 2>&1 && [[ $(getenforce 2>/dev/null) != "Disabled" ]]; then
+        if command -v ls > /dev/null 2>&1; then
+            original_selinux_context=$(ls -Z "$config_path" 2>/dev/null | awk '{print $1}')
         fi
-        
-        # Preserve original file permissions, ownership, and SELinux context
-        local original_perms=""
-        local original_owner=""
-        local original_selinux_context=""
-        
-        # Get original permissions (platform-independent approach)
-        if command -v stat > /dev/null 2>&1; then
-            # Try GNU stat first (Linux)
-            original_perms=$(stat -c '%a' "$config_path" 2>/dev/null) || \
-            # Fallback to BSD stat (macOS/BSD)
-            original_perms=$(stat -f '%A' "$config_path" 2>/dev/null) || true
-            
-            # Get original owner
-            original_owner=$(stat -c '%U:%G' "$config_path" 2>/dev/null) || \
-            original_owner=$(stat -f '%Su:%Sg' "$config_path" 2>/dev/null) || true
-        fi
-        
-        # Get SELinux context if SELinux is enabled
-        if command -v getenforce > /dev/null 2>&1 && [[ $(getenforce 2>/dev/null) != "Disabled" ]]; then
-            if command -v ls > /dev/null 2>&1; then
-                original_selinux_context=$(ls -Z "$config_path" 2>/dev/null | awk '{print $1}')
-            fi
+    fi
+    
+    # ATOMIC OPERATION: Use mv for atomic file replacement
+    # Create a temp file in the same directory for atomic move
+    local temp_atomic="${config_path}.tmp.$$"
+    
+    if cp "$temp_file" "$temp_atomic" 2>/dev/null; then
+        # Restore original permissions before atomic move
+        if [[ -n "$original_perms" ]]; then
+            chmod "$original_perms" "$temp_atomic" 2>/dev/null || {
+                log_message "WARNING: Could not restore original permissions ($original_perms)"
+            }
         fi
         
-        # ATOMIC OPERATION: Use mv for atomic file replacement
-        # Create a temp file in the same directory for atomic move
-        local temp_atomic="${config_path}.tmp.$$"
+        # Restore original ownership if we captured it and have permission
+        if [[ -n "$original_owner" ]] && [[ $EUID -eq 0 ]]; then
+            chown "$original_owner" "$temp_atomic" 2>/dev/null || {
+                log_message "WARNING: Could not restore original ownership ($original_owner)"
+            }
+        fi
         
-        if cp "$temp_file" "$temp_atomic" 2>/dev/null; then
-            # Restore original permissions before atomic move
-            if [[ -n "$original_perms" ]]; then
-                chmod "$original_perms" "$temp_atomic" 2>/dev/null || {
-                    log_message "WARNING: Could not restore original permissions ($original_perms)"
-                }
-            fi
-            
-            # Restore original ownership if we captured it and have permission
-            if [[ -n "$original_owner" ]] && [[ $EUID -eq 0 ]]; then
-                chown "$original_owner" "$temp_atomic" 2>/dev/null || {
-                    log_message "WARNING: Could not restore original ownership ($original_owner)"
-                }
-            fi
-            
-            # Restore SELinux context if captured
-            if [[ -n "$original_selinux_context" ]] && command -v chcon > /dev/null 2>&1; then
-                chcon "$original_selinux_context" "$temp_atomic" 2>/dev/null || {
-                    log_message "WARNING: Could not restore SELinux context"
-                }
-            fi
-            
-            # ATOMIC MOVE: This is atomic on the same filesystem
-            if mv "$temp_atomic" "$config_path" 2>/dev/null; then
-                # Verify the file was written correctly
-                if [[ -f "$config_path" ]] && [[ -s "$config_path" ]]; then
-                    # Final validation
-                    if validate_xml "$config_path" 2>/dev/null || [[ ! $(head -1 "$config_path") =~ \<\?xml ]]; then
-                        success=0
-                        message="Compliant HSTS configuration applied successfully. All duplicate/non-compliant headers removed."
-                        # Clean up temp file on success
-                        rm -f "$temp_file"
-                    else
-                        # AUTOMATIC ROLLBACK: Validation failed after write
-                        log_error "Post-write validation failed"
-                        log_message "ROLLBACK: Restoring original configuration from backup..."
-                        if [[ -n "$BACKUP_PATH" ]] && [[ -f "$BACKUP_PATH" ]]; then
-                            if cp "$BACKUP_PATH" "$config_path" 2>/dev/null; then
-                                log_message "ROLLBACK: Successfully restored original configuration"
-                                message="Configuration validation failed - original file restored from backup"
-                            else
-                                log_error "CRITICAL: Rollback failed! Manual restoration required from: $BACKUP_PATH"
-                                message="CRITICAL: Rollback failed - manual restoration required"
-                            fi
-                        else
-                            log_error "CRITICAL: No backup available for rollback"
-                            message="CRITICAL: Validation failed and no backup available"
-                        fi
-                        success=1
-                    fi
+        # Restore SELinux context if captured
+        if [[ -n "$original_selinux_context" ]] && command -v chcon > /dev/null 2>&1; then
+            chcon "$original_selinux_context" "$temp_atomic" 2>/dev/null || {
+                log_message "WARNING: Could not restore SELinux context"
+            }
+        fi
+        
+        # ATOMIC MOVE: This is atomic on the same filesystem
+        if mv "$temp_atomic" "$config_path" 2>/dev/null; then
+            # Verify the file was written correctly
+            if [[ -f "$config_path" ]] && [[ -s "$config_path" ]]; then
+                # Final validation
+                if validate_xml "$config_path" 2>/dev/null || [[ ! $(head -1 "$config_path") =~ \<\?xml ]]; then
+                    success=0
+                    message="Compliant HSTS configuration applied successfully. All duplicate/non-compliant headers removed."
+                    # Clean up temp file on success
+                    rm -f "$temp_file"
                 else
-                    # AUTOMATIC ROLLBACK: File appears corrupted
-                    log_error "Configuration file appears to be empty or corrupted after write"
+                    # AUTOMATIC ROLLBACK: Validation failed after write
+                    log_error "Post-write validation failed"
                     log_message "ROLLBACK: Restoring original configuration from backup..."
                     if [[ -n "$BACKUP_PATH" ]] && [[ -f "$BACKUP_PATH" ]]; then
                         if cp "$BACKUP_PATH" "$config_path" 2>/dev/null; then
                             log_message "ROLLBACK: Successfully restored original configuration"
-                            message="File corruption detected - original file restored from backup"
+                            message="Configuration validation failed - original file restored from backup"
                         else
                             log_error "CRITICAL: Rollback failed! Manual restoration required from: $BACKUP_PATH"
                             message="CRITICAL: Rollback failed - manual restoration required"
                         fi
+                    else
+                        log_error "CRITICAL: No backup available for rollback"
+                        message="CRITICAL: Validation failed and no backup available"
                     fi
                     success=1
                 fi
             else
-                # AUTOMATIC ROLLBACK: Atomic move failed
-                log_error "Atomic move operation failed"
+                # AUTOMATIC ROLLBACK: File appears corrupted
+                log_error "Configuration file appears to be empty or corrupted after write"
                 log_message "ROLLBACK: Restoring original configuration from backup..."
-                rm -f "$temp_atomic"  # Clean up failed temp file
                 if [[ -n "$BACKUP_PATH" ]] && [[ -f "$BACKUP_PATH" ]]; then
                     if cp "$BACKUP_PATH" "$config_path" 2>/dev/null; then
                         log_message "ROLLBACK: Successfully restored original configuration"
-                        message="Write operation failed - original file restored from backup"
+                        message="File corruption detected - original file restored from backup"
                     else
                         log_error "CRITICAL: Rollback failed! Manual restoration required from: $BACKUP_PATH"
                         message="CRITICAL: Rollback failed - manual restoration required"
@@ -1071,9 +1237,24 @@ configure_hsts_headers() {
                 success=1
             fi
         else
-            message="Failed to create temporary file - check permissions"
+            # AUTOMATIC ROLLBACK: Atomic move failed
+            log_error "Atomic move operation failed"
+            log_message "ROLLBACK: Restoring original configuration from backup..."
+            rm -f "$temp_atomic"  # Clean up failed temp file
+            if [[ -n "$BACKUP_PATH" ]] && [[ -f "$BACKUP_PATH" ]]; then
+                if cp "$BACKUP_PATH" "$config_path" 2>/dev/null; then
+                    log_message "ROLLBACK: Successfully restored original configuration"
+                    message="Write operation failed - original file restored from backup"
+                else
+                    log_error "CRITICAL: Rollback failed! Manual restoration required from: $BACKUP_PATH"
+                    message="CRITICAL: Rollback failed - manual restoration required"
+                fi
+            fi
             success=1
         fi
+    else
+        message="Failed to create temporary file - check permissions"
+        success=1
     fi
     
     CONFIGURE_RESULT="$message"
