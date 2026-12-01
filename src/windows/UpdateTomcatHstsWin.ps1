@@ -1875,8 +1875,8 @@ try {
             Write-LogMessage "+------------------------------------------------------------------------------+" -Color Cyan
             Write-LogMessage "| Hostname: $Hostname" -Color Cyan -NoNewline
             Write-LogMessage ("| ".PadLeft(80 - 12 - $Hostname.Length)) -Color Cyan
-            Write-LogMessage "| Time:     $timestamp" -Color Cyan -NoNewline
-            Write-LogMessage ("| ".PadLeft(80 - 12 - $timestamp.Length)) -Color Cyan
+            Write-LogMessage "| Time:     $Timestamp" -Color Cyan -NoNewline
+            Write-LogMessage ("| ".PadLeft(80 - 12 - $Timestamp.Length)) -Color Cyan
             
             if ($TomcatVersion) {
                 Write-LogMessage "| Version:  $TomcatVersion" -Color Cyan -NoNewline
