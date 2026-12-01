@@ -343,7 +343,8 @@ is_compliant_header() {
     fi
     
     # Check for max-age directive
-    local max_age=$(echo "$header_value" | grep -oi "max-age=[0-9]\+" | head -1 | cut -d= -f2)
+    # Improved regex: handles max-age=NNN, max-age = NNN, max-age NNN
+    local max_age=$(echo "$header_value" | grep -oiE "max-age\s*[=]\s*[0-9]+" | head -1 | sed 's/max-age[=]\s*//i')
     if [[ -z "$max_age" ]]; then
         return 1  # Missing max-age is non-compliant
     fi
@@ -509,6 +510,8 @@ audit_hsts_headers() {
         if [[ "$REQUIRE_SUBDOMAINS" == "true" ]] && [[ "$include_subdomains_val" != "true" ]]; then
             filter_compliant=false
             filter_weak=true
+            # Track weak header for consolidated reporting
+            weak_headers+=("[WARN] Filter-based HSTS (Level: $SECURITY_LEVEL): max-age=$max_age_val - missing includeSubDomains (weak)")
         fi
         
         # Note: Preload is usually NOT supported natively in Tomcat HttpHeaderSecurityFilter param-names
@@ -525,6 +528,7 @@ audit_hsts_headers() {
             if [[ "$SECURITY_LEVEL" == "basic" ]]; then
                 compliant_count=$((compliant_count + 1))
                 compliant_headers+=("[PASS] Filter-based HSTS (Level: $SECURITY_LEVEL): max-age=$max_age_val")
+                # Already tracked in weak_headers above
             else
                 non_compliant_count=$((non_compliant_count + 1))
                 non_compliant_headers+=("[FAIL] Filter-based HSTS (Target Level: $SECURITY_LEVEL): max-age=${max_age_val:-not set}; includeSubDomains=${include_subdomains_val:-false}; preload=${preload_val:-false}")
