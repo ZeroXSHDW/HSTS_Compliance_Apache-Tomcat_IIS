@@ -454,29 +454,43 @@ audit_hsts_headers() {
     
     # Check for filter-based HSTS configuration (Tomcat specific)
     if echo "$config_content" | grep -qi "hstsMaxAgeSeconds"; then
-        # Extract the value of hstsMaxAgeSeconds even if it's on the next line
-        local max_age_val=$(echo "$config_content" | sed -n '/hstsMaxAgeSeconds/{n;p;}' | grep -o '[0-9]\+')
+        # Extract the FIRST value of hstsMaxAgeSeconds (grep -m 1 limits to first match)
+        # Note: When multiple HSTS filters exist, we report on the first one found
+        # and remove duplicates during configuration
+        local max_age_val=$(echo "$config_content" | sed -n '/hstsMaxAgeSeconds/{n;p;}' | grep -o '[0-9]\+' | head -1)
         # Fallback if it's on the same line
         if [[ -z "$max_age_val" ]]; then
-            max_age_val=$(echo "$config_content" | grep "hstsMaxAgeSeconds" | sed 's/.*hstsMaxAgeSeconds.*\>\([0-9]\+\)<.*/\1/' | grep -o '^[0-9]\+$')
+            max_age_val=$(echo "$config_content" | grep "hstsMaxAgeSeconds" | sed 's/.*hstsMaxAgeSeconds.*\>\([0-9]\+\)<.*/\1/' | grep -o '^[0-9]\+$' | head -1)
         fi
         
-        # Extract includeSubDomains value
+        # Extract includeSubDomains value (first occurrence only)
         local include_subdomains_val=$(echo "$config_content" | sed -n '/hstsIncludeSubDomains/{n;p;}' | grep -io "true\|false" | head -1)
         if [[ -z "$include_subdomains_val" ]]; then
             include_subdomains_val=$(echo "$config_content" | grep "hstsIncludeSubDomains" | grep -io "true\|false" | head -1)
         fi
         
+        # Extract preload value (first occurrence only)
+        local preload_val=$(echo "$config_content" | sed -n '/hstsPreload/{n;p;}' | grep -io "true\|false" | head -1)
+        if [[ -z "$preload_val" ]]; then
+            preload_val=$(echo "$config_content" | grep "hstsPreload" | grep -io "true\|false" | head -1)
+        fi
+        
         log_message "=== Current Filter-Based HSTS Configuration ==="
         log_message "  hstsMaxAgeSeconds: ${max_age_val:-not found}"
         log_message "  hstsIncludeSubDomains: ${include_subdomains_val:-not found}"
+        log_message "  hstsPreload: ${preload_val:-not found}"
         log_message "==============================================="
         
         local filter_compliant=true
         local filter_weak=false
         
-        # Check max-age
-        if [[ -z "$max_age_val" ]] || [[ "$max_age_val" -lt "$MIN_MAX_AGE" ]]; then
+        # Check max-age - ensure value is numeric before comparison
+        if [[ -z "$max_age_val" ]]; then
+            filter_compliant=false
+        elif ! [[ "$max_age_val" =~ ^[0-9]+$ ]]; then
+            filter_compliant=false
+            log_message "WARNING: Invalid max-age value detected: $max_age_val"
+        elif [[ "$max_age_val" -lt "$MIN_MAX_AGE" ]]; then
             filter_compliant=false
         fi
         
@@ -488,11 +502,6 @@ audit_hsts_headers() {
         
         # Note: Preload is usually NOT supported natively in Tomcat HttpHeaderSecurityFilter param-names
         # unless it is Tomcat 9.0.35+, 8.5.55+, 10.0.0-M5+ via hstsPreload
-        local preload_val=$(echo "$config_content" | sed -n '/hstsPreload/{n;p;}' | grep -io "true\|false" | head -1)
-        if [[ -z "$preload_val" ]]; then
-            preload_val=$(echo "$config_content" | grep "hstsPreload" | grep -io "true\|false" | head -1)
-        fi
-        
         if [[ "$REQUIRE_PRELOAD" == "true" ]] && [[ "$preload_val" != "true" ]]; then
             filter_compliant=false
         fi
@@ -1841,12 +1850,11 @@ main() {
     fi
 
     if [[ -n "$LOG_FILE" ]]; then
-        # Check if we can write to the log file or its directory
+        # Check if we can write to the log file or its directory (silent check)
         if ! touch "$LOG_FILE" 2>/dev/null; then
-            log_error "Cannot create log file in /var/log. Attempting fallback to /tmp..."
             LOG_FILE="/tmp/tomcat-hsts-$(date +%Y%m%d_%H%M%S).log"
             if ! touch "$LOG_FILE" 2>/dev/null; then
-                log_error "Cannot create log file in /tmp either. Continuing without file logging."
+                # Cannot even log to /tmp, disable file logging
                 LOG_FILE=""
             else
                 log_message "Logging to fallback location: $LOG_FILE" true
