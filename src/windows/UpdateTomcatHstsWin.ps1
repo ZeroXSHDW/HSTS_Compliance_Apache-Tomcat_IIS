@@ -1103,6 +1103,12 @@ function Test-HstsHeaders {
             $compliantHeaders += "[PASS] Filter: $filterName (Level: $SecurityLevel): max-age=$maxAge, includeSubDomains=$includeSub, preload=$preload"
             Write-LogMessage "  [PASS] Filter: $filterName (Level: $SecurityLevel): max-age=$maxAge, includeSubDomains=$includeSub, preload=$preload"
         }
+        elseif ($result.IsWeak -and $SecurityLevel -eq "basic") {
+            # In basic mode, missing includeSubDomains is still considered compliant
+            $compliantCount++
+            $compliantHeaders += "[PASS] Filter: $filterName (Level: $SecurityLevel): max-age=$maxAge (weak - missing includeSubDomains)"
+            Write-LogMessage "  [PASS] Filter: $filterName (Level: $SecurityLevel): max-age=$maxAge (weak - missing includeSubDomains)"
+        }
         else {
             $nonCompliantCount++
             $nonCompliantHeaders += "[FAIL] Filter: $filterName (Target Level: $SecurityLevel): max-age=$maxAge, includeSubDomains=$includeSub, preload=$preload"
@@ -1116,14 +1122,8 @@ function Test-HstsHeaders {
         $isCorrect = $false
     }
     elseif ($compliantCount -eq 1 -and $nonCompliantCount -eq 0) {
-        if ($weakHeaders.Count -gt 0) {
-            $details = "HSTS is compliant but weak (missing includeSubDomains directive)."
-            $isCorrect = $true
-        }
-        else {
-            $details = "HSTS is correctly configured with exactly one compliant definition."
-            $isCorrect = $true
-        }
+        $details = "HSTS is correctly configured with exactly one compliant definition."
+        $isCorrect = $true
     }
     elseif ($headerCount -eq 0) {
         $details = "No HSTS header definitions found in configuration"

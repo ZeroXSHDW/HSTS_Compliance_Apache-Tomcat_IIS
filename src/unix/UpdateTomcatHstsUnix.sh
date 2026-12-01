@@ -288,8 +288,8 @@ find_all_hsts_headers() {
     local filter_has_hsts=0
     
     while IFS= read -r line; do
-        # Check for filter-container start (handle both single-line and multi-line)
-        if echo "$line" | grep -qE '<filter\s*>' || echo "$line" | grep -qE '<filter-mapping\s*>'; then
+        # Check for filter-container start
+        if echo "$line" | grep -qE '<filter\s*>'; then
             in_filter=1
             filter_has_hsts=0
         fi
@@ -520,12 +520,15 @@ audit_hsts_headers() {
         if [[ "$filter_compliant" == "true" ]]; then
             compliant_count=$((compliant_count + 1))
             compliant_headers+=("[PASS] Filter-based HSTS (Level: $SECURITY_LEVEL): max-age=$max_age_val; includeSubDomains=${include_subdomains_val:-false}; preload=${preload_val:-false}")
-        elif [[ "$filter_weak" == "true" ]] && [[ "$SECURITY_LEVEL" == "basic" ]]; then
-             # Technically if level is basic, missing subdomains is still pass? 
-             # No, if level is basic, we don't REQUIRE subdomains.
-             # Wait, my logic above: filter_compliant=false if REQUIRE_SUBDOMAINS=true.
-             compliant_count=$((compliant_count + 1))
-             compliant_headers+=("[PASS] Filter-based HSTS (Level: $SECURITY_LEVEL): max-age=$max_age_val")
+        elif [[ "$filter_weak" == "true" ]]; then
+            # In non-basic modes, missing subdomains is weak (fail). In basic mode, it's still compliant.
+            if [[ "$SECURITY_LEVEL" == "basic" ]]; then
+                compliant_count=$((compliant_count + 1))
+                compliant_headers+=("[PASS] Filter-based HSTS (Level: $SECURITY_LEVEL): max-age=$max_age_val")
+            else
+                non_compliant_count=$((non_compliant_count + 1))
+                non_compliant_headers+=("[FAIL] Filter-based HSTS (Target Level: $SECURITY_LEVEL): max-age=${max_age_val:-not set}; includeSubDomains=${include_subdomains_val:-false}; preload=${preload_val:-false}")
+            fi
         else
             non_compliant_count=$((non_compliant_count + 1))
             non_compliant_headers+=("[FAIL] Filter-based HSTS (Target Level: $SECURITY_LEVEL): max-age=${max_age_val:-not set}; includeSubDomains=${include_subdomains_val:-false}; preload=${preload_val:-false}")
@@ -1614,10 +1617,10 @@ process_web_xml() {
     if [[ "$MODE" == "audit" ]]; then
         # Audit mode - Analyze and add to table
         local audit_result=""
-        if ! audit_hsts_headers "$config_content"; then
-            local is_correct=1
-        else
+        if audit_hsts_headers "$config_content"; then
             local is_correct=0
+        else
+            local is_correct=1
         fi
         
         # Determine status and details for table
