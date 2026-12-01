@@ -81,7 +81,7 @@ sudo ./src/unix/UpdateTomcatHstsUnix.sh --mode configure --security-level veryhi
 sudo ./src/unix/UpdateTomcatHstsUnix.sh --mode configure --security-level high --dry-run
 ```
 
-> **Unix safety:** `UpdateTomcatHstsUnix.sh` defaults to `--mode audit` (no writes). Remediation requires an explicit `--mode configure`. Always use `--dry-run` before applying.
+> **Cross-platform safety:** All scripts default to `--mode audit` (read-only). Remediation requires an explicit `--mode configure`. Always use `--dry-run` before applying.
 
 ---
 

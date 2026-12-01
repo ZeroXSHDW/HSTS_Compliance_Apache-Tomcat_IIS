@@ -7,7 +7,7 @@
 param(
     [Parameter(Mandatory = $false)]
     [ValidateSet("audit", "configure")]
-    [string]$Mode = "configure",
+    [string]$Mode = "audit",
     
     [Parameter(Mandatory = $false)]
     [string]$TomcatConfPath = $null,
@@ -160,7 +160,7 @@ catch {
     }
 }
 
-# Function: Log message
+# Function: Log message (always logs to file, console optionally in non-quiet mode)
 function Write-LogMessage {
     param(
         [string]$Message,
@@ -168,23 +168,26 @@ function Write-LogMessage {
         [switch]$NoNewline = $false
     )
     
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $logEntry = "[$timestamp] $Message"
+    
+    # Always log to file if configured (for audit trails)
+    if ($LogFile) {
+        try {
+            Add-Content -Path $LogFile -Value $logEntry -ErrorAction SilentlyContinue
+        }
+        catch {
+            # Silently fail if log file cannot be written
+        }
+    }
+    
+    # Print to console only if not in quiet mode
     if (-not $Quiet) {
-        $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-        $logEntry = "[$timestamp] $Message"
         if ($NoNewline) {
             Write-Host $Message -ForegroundColor $Color -NoNewline
         }
         else {
             Write-Host $Message -ForegroundColor $Color
-        }
-        
-        if ($LogFile) {
-            try {
-                Add-Content -Path $LogFile -Value $logEntry -ErrorAction SilentlyContinue
-            }
-            catch {
-                # Silently fail if log file cannot be written
-            }
         }
     }
 }

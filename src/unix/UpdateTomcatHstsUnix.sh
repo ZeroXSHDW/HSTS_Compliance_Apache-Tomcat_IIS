@@ -344,7 +344,7 @@ is_compliant_header() {
     
     # Check for max-age directive
     # Improved regex: handles max-age=NNN, max-age = NNN, max-age NNN
-    local max_age=$(echo "$header_value" | grep -oiE "max-age\s*[=]\s*[0-9]+" | head -1 | sed 's/max-age[=]\s*//i')
+    local max_age=$(echo "$header_value" | grep -oiE "max-age\s*[=]\s*[0-9]+" | head -1 | sed 's/max-age[[:space:]]*=[[:space:]]*//i' | sed 's/[\s]*//g')
     if [[ -z "$max_age" ]]; then
         return 1  # Missing max-age is non-compliant
     fi
