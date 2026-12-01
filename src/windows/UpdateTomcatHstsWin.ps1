@@ -916,6 +916,7 @@ function Test-FilterCompliant {
     )
     $maxAge = $null
     $includeSubDomains = $null
+    $preload = $null
     
     # Try to find init-param elements (with and without namespace)
     $initParams = $null

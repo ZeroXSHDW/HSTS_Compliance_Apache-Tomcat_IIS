@@ -3,7 +3,7 @@
 # Tests UpdateTomcatHstsWin.ps1 and UpdateIisHstsWin.ps1
 
 #Requires -Version 5.1
-#Requires -RunAsAdministrator
+# Note: -RunAsAdministrator requirement removed for CI/non-admin compatibility
 
 $ErrorActionPreference = "Stop"
 if ($IsWindows) {
