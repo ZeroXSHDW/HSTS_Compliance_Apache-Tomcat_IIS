@@ -289,7 +289,7 @@ find_all_hsts_headers() {
     
     while IFS= read -r line; do
         # Check for filter-container start
-        if echo "$line" | grep -qE '<filter\s*>'; then
+        if echo "$line" | grep -qE '<filter[[:space:]]*>'; then
             in_filter=1
             filter_has_hsts=0
         fi
@@ -344,7 +344,7 @@ is_compliant_header() {
     
     # Check for max-age directive
     # Improved regex: handles max-age=NNN, max-age = NNN, max-age NNN
-    local max_age=$(echo "$header_value" | grep -oiE "max-age\s*[=]\s*[0-9]+" | head -1 | sed 's/max-age[[:space:]]*=[[:space:]]*//i' | sed 's/[\s]*//g')
+    local max_age=$(echo "$header_value" | grep -oiE "max-age[[:space:]]*=[[:space:]]*[0-9]+" | head -1 | sed 's/max-age[[:space:]]*=[[:space:]]*//i' | sed 's/[[:space:]]*//g')
     if [[ -z "$max_age" ]]; then
         return 1  # Missing max-age is non-compliant
     fi
@@ -659,143 +659,17 @@ apply_compliant_hsts() {
     local output_file="$3"
     local filename=$(basename "$config_path")
     
-    # Check for dry-run mode - preview only, no file modifications
-    if [[ "$DRY_RUN" == "true" ]]; then
-        # Apply compliant configuration to output_file for preview (without modifying config_path)
-        # But we still need to process the content for the preview
-        local temp_file=$(mktemp) || {
-            log_error "Failed to create temporary file"
-            return 1
-        }
-        TEMP_FILES+=("$temp_file")
-        
-        # Remove all existing HSTS configurations for preview
-        remove_all_hsts_configs "$config_content" "$temp_file"
-        local cleaned_content=$(cat "$temp_file")
-        rm -f "$temp_file"
-        
-        # Check if file is XML
-        local is_xml=0
-        local first_line_cleaned=$(echo "$cleaned_content" | head -n 1)
-        if echo "$first_line_cleaned" | grep -q "<?xml" 2>/dev/null; then
-            is_xml=1
-        fi
-        
-        if [[ $is_xml -eq 1 ]]; then
-            # XML-based configuration (web.xml, context.xml, server.xml)
-            if [[ "$filename" == "web.xml" ]] || [[ "$filename" == "context.xml" ]] || echo "$filename" | grep -q "web\.xml$" || echo "$filename" | grep -q "context\.xml$"; then
-                # Add compliant filter configuration
-                local filter_block="    <filter>
-        <filter-name>HstsHeaderFilter</filter-name>
-        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
-        <init-param>
-            <param-name>hstsMaxAgeSeconds</param-name>
-            <param-value>$MIN_MAX_AGE</param-value>
-        </init-param>
-        <init-param>
-            <param-name>hstsIncludeSubDomains</param-name>
-            <param-value>$REQUIRE_SUBDOMAINS</param-value>"
-                
-                if [[ "$REQUIRE_PRELOAD" == "true" ]]; then
-                    filter_block="$filter_block
-        <init-param>
-            <param-name>hstsPreload</param-name>
-            <param-value>true</param-value>
-        </init-param>"
-                fi
-                
-                filter_block="$filter_block
-    </filter>
-    <filter-mapping>
-        <filter-name>HstsHeaderFilter</filter-name>
-        <url-pattern>/*</url-pattern>
-    </filter-mapping>"
-                
-                # Insert before closing tag with proper indentation
-                local temp_filter=$(mktemp) || {
-                    log_error "Failed to create temporary file for filter configuration"
-                    rm -f "$temp_file"
-                    return 1
-                }
-                TEMP_FILES+=("$temp_filter")
-                printf '%s\n' "$filter_block" > "$temp_filter"
-                
-                if echo "$cleaned_content" | grep -q "</web-app>"; then
-                    # Use perl for reliable multi-line insertion before closing tag
-                    if command -v perl > /dev/null 2>&1; then
-                        perl -pe "s|</web-app>|$(cat "$temp_filter")\n</web-app>|" <<< "$cleaned_content" > "$output_file"
-                    else
-                        # Fallback: build full content manually
-                        local before_tag="${cleaned_content%</web-app>*}"
-                        local after_tag="</web-app>${cleaned_content#*</web-app>}"
-                        {
-                            printf '%s' "$before_tag"
-                            cat "$temp_filter"
-                            printf '\n%s\n' "$after_tag"
-                        } > "$output_file"
-                    fi
-                elif echo "$cleaned_content" | grep -q "</Context>"; then
-                    if command -v perl > /dev/null 2>&1; then
-                        perl -pe "s|</Context>|$(cat "$temp_filter")\n</Context>|" <<< "$cleaned_content" > "$output_file"
-                    else
-                        local before_tag="${cleaned_content%</Context>*}"
-                        local after_tag="</Context>${cleaned_content#*</Context>}"
-                        {
-                            printf '%s' "$before_tag"
-                            cat "$temp_filter"
-                            printf '\n%s\n' "$after_tag"
-                        } > "$output_file"
-                    fi
-                else
-                    # Fallback: append to end
-                    {
-                        echo "$cleaned_content"
-                        cat "$temp_filter"
-                    } > "$output_file"
-                fi
-                # Temp file will be cleaned up by trap on exit
-                
-                # Validate the generated XML
-                if ! validate_xml "$output_file" 2>/dev/null; then
-                    log_error "Generated XML is invalid. Attempting to fix..."
-                    # Try to fix common issues
-                    if ! grep -q "<?xml" "$output_file"; then
-                        {
-                            echo '<?xml version="1.0" encoding="UTF-8"?>'
-                            cat "$output_file"
-                        } > "${output_file}.tmp" && mv "${output_file}.tmp" "$output_file"
-                    fi
-                fi
-            else
-                # For server.xml, we might need a different approach
-                # For now, add as comment with instructions
-                log_message "WARNING: server.xml detected. HSTS should be configured in web.xml or context.xml for best results."
-                echo "$cleaned_content" > "$output_file"
-            fi
-        else
-            # Non-XML configuration - append compliant header
-            {
-                echo "$cleaned_content"
-                echo ""
-                echo "# HSTS Header Configuration"
-                echo "Strict-Transport-Security: $RECOMMENDED_HSTS"
-            } > "$output_file"
-        fi
-        
-        # Clean up temp files
-        rm -f "$temp_file"
-        return 0
-    fi
-    
-    # Normal mode: apply compliant configuration (full logic without DRY_RUN check)
+    # Remove all existing HSTS configurations and create cleaned content
     local temp_file=$(mktemp) || {
         log_error "Failed to create temporary file"
         return 1
     }
     TEMP_FILES+=("$temp_file")
+    
     remove_all_hsts_configs "$config_content" "$temp_file"
     local cleaned_content=$(cat "$temp_file")
-    # Clean up this temp file immediately after use
+    
+    # Clean up temp file - trap will handle cleanup on exit
     rm -f "$temp_file"
     
     # Check if file is XML (check both original and cleaned content for robustness)
@@ -808,9 +682,6 @@ apply_compliant_hsts() {
     elif echo "$first_line_cleaned" | grep -q "<?xml" 2>/dev/null; then
         is_xml=1
     fi
-    
-    # Debug: Log XML detection result (removed - was for testing only)
-    # log_message "DEBUG: is_xml=$is_xml, filename=$filename"
     
     if [[ $is_xml -eq 1 ]]; then
         # XML-based configuration (web.xml, context.xml, server.xml)
@@ -844,13 +715,12 @@ apply_compliant_hsts() {
     </filter-mapping>"
             
             # Insert before closing tag with proper indentation
-            # Use a more reliable approach with temporary files
             local temp_filter=$(mktemp) || {
                 log_error "Failed to create temporary file for filter configuration"
                 return 1
             }
             TEMP_FILES+=("$temp_filter")
-            printf '%s\n' "$filter_block" > "$temp_filter"
+            printf "%s\n" "$filter_block" > "$temp_filter"
             
             if echo "$cleaned_content" | grep -q "</web-app>"; then
                 # Use perl for reliable multi-line insertion before closing tag
@@ -861,9 +731,9 @@ apply_compliant_hsts() {
                     local before_tag="${cleaned_content%</web-app>*}"
                     local after_tag="</web-app>${cleaned_content#*</web-app>}"
                     {
-                        printf '%s' "$before_tag"
+                        printf "%s" "$before_tag"
                         cat "$temp_filter"
-                        printf '\n%s\n' "$after_tag"
+                        printf "\n%s\n" "$after_tag"
                     } > "$output_file"
                 fi
             elif echo "$cleaned_content" | grep -q "</Context>"; then
@@ -873,9 +743,9 @@ apply_compliant_hsts() {
                     local before_tag="${cleaned_content%</Context>*}"
                     local after_tag="</Context>${cleaned_content#*</Context>}"
                     {
-                        printf '%s' "$before_tag"
+                        printf "%s" "$before_tag"
                         cat "$temp_filter"
-                        printf '\n%s\n' "$after_tag"
+                        printf "\n%s\n" "$after_tag"
                     } > "$output_file"
                 fi
             else
@@ -885,22 +755,16 @@ apply_compliant_hsts() {
                     cat "$temp_filter"
                 } > "$output_file"
             fi
-            # Temp file will be cleaned up by trap on exit
             
             # Validate the generated XML
             if ! validate_xml "$output_file" 2>/dev/null; then
                 log_error "Generated XML is invalid. Attempting to fix..."
-                # Try to fix common issues
                 if ! grep -q "<?xml" "$output_file"; then
-                    {
-                        echo '<?xml version="1.0" encoding="UTF-8"?>'
-                        cat "$output_file"
-                    } > "${output_file}.tmp" && mv "${output_file}.tmp" "$output_file"
+                    with_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + open(output_file).read()
+                    open(output_file, "w").write(with_xml)
                 fi
             fi
         else
-            # For server.xml, we might need a different approach
-            # For now, add as comment with instructions
             log_message "WARNING: server.xml detected. HSTS should be configured in web.xml or context.xml for best results."
             echo "$cleaned_content" > "$output_file"
         fi
