@@ -760,8 +760,15 @@ apply_compliant_hsts() {
             if ! validate_xml "$output_file" 2>/dev/null; then
                 log_error "Generated XML is invalid. Attempting to fix..."
                 if ! grep -q "<?xml" "$output_file"; then
-                    with_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + open(output_file).read()
-                    open(output_file, "w").write(with_xml)
+                    # Prepend XML declaration using bash
+                    local temp_with_xml=$(mktemp) || {
+                        log_error "Failed to create temporary file"
+                        return 1
+                    }
+                    TEMP_FILES+=("$temp_with_xml")
+                    printf '<?xml version="1.0" encoding="UTF-8"?>\n' > "$temp_with_xml"
+                    cat "$output_file" >> "$temp_with_xml"
+                    mv "$temp_with_xml" "$output_file"
                 fi
             fi
         else
