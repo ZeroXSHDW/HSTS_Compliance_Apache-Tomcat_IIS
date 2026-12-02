@@ -411,6 +411,143 @@ fi
 # Save original for restore
 cp "$web_xml_path" "$BACKUP_DIR/web.xml.Multiple_Definitions"
 
+# Scenario 11: Direct header (non-filter) - max-age only
+write_log "Scenario 11: Direct Header (max-age only)"
+cat > "$web_xml_path" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee
+                               http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+    <display-name>Direct Header Test</display-name>
+    <!-- Strict-Transport-Security: max-age=31536000 -->
+</web-app>
+EOF
+audit_test "Direct_Header_MaxAge_Only" "Direct Strict-Transport-Security header with max-age only" "noncompliant" "9.0.50" "high"
+
+# Scenario 12: Direct header (non-filter) - full compliant
+write_log "Scenario 12: Direct Header (full compliant)"
+cat > "$web_xml_path" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee
+                               http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+    <display-name>Direct Header Test</display-name>
+    <!-- Strict-Transport-Security: max-age=31536000; includeSubDomains -->
+</web-app>
+EOF
+audit_test "Direct_Header_Full_Compliant" "Direct Strict-Transport-Security header with max-age and includeSubDomains" "compliant" "9.0.50" "high"
+
+# Scenario 13: Direct header with 2-year max-age and preload (maximum level)
+write_log "Scenario 13: Direct Header (maximum level)"
+cat > "$web_xml_path" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee
+                               http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+    <display-name>Direct Header Test</display-name>
+    <!-- Strict-Transport-Security: max-age=63072000; includeSubDomains; preload -->
+</web-app>
+EOF
+audit_test "Direct_Header_Maximum_Level" "Direct Strict-Transport-Security header with 2-year max-age, includeSubDomains, and preload" "compliant" "9.0.50" "maximum"
+
+# Scenario 14: Mixed filter-based and direct headers
+write_log "Scenario 14: Mixed Filter and Direct Headers"
+cat > "$web_xml_path" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee
+                               http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+    <filter>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <init-param>
+            <param-name>hstsMaxAgeSeconds</param-name>
+            <param-value>31536000</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsIncludeSubDomains</param-name>
+            <param-value>true</param-value>
+        </init-param>
+    </filter>
+    <filter-mapping>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+    <!-- Strict-Transport-Security: max-age=31536000; includeSubDomains -->
+</web-app>
+EOF
+configure_test "Mixed_Filter_And_Direct" "Mixed filter-based and direct HSTS headers" "SUCCESS" "9.0.50" "high"
+
+# Scenario 15: Filter with hstsPreload param (Tomcat 9.0.35+)
+write_log "Scenario 15: Filter with hstsPreload"
+cat > "$web_xml_path" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee
+                               http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+    <filter>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <init-param>
+            <param-name>hstsMaxAgeSeconds</param-name>
+            <param-value>31536000</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsIncludeSubDomains</param-name>
+            <param-value>true</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsPreload</param-name>
+            <param-value>true</param-value>
+        </init-param>
+    </filter>
+    <filter-mapping>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+</web-app>
+EOF
+audit_test "Filter_With_Preload" "Filter-based HSTS with preload enabled at veryhigh level" "compliant" "9.0.50" "veryhigh"
+
+# Scenario 16: Filter missing preload at veryhigh level (non-compliant)
+write_log "Scenario 16: Filter missing preload (veryhigh)"
+cat > "$web_xml_path" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee
+                               http://xmlns.jcp.org/xml/ns/javaee/web-app_4_0.xsd"
+         version="4.0">
+    <filter>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <init-param>
+            <param-name>hstsMaxAgeSeconds</param-name>
+            <param-value>31536000</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsIncludeSubDomains</param-name>
+            <param-value>true</param-value>
+        </init-param>
+    </filter>
+    <filter-mapping>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+</web-app>
+EOF
+audit_test "Filter_Missing_Preload_VeryHigh" "Filter-based HSTS missing preload at veryhigh level" "noncompliant" "9.0.50" "veryhigh"
+
 # Print summary
 write_log "========================================"
 write_log "Test Summary"

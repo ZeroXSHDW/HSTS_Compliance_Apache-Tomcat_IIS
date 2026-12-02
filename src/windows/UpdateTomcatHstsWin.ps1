@@ -813,12 +813,18 @@ function Test-HstsSupport {
     if ($Version -eq "Unknown") { return $true }
     
     # Clean version string (remove non-numeric prefix if any)
+    # Handle various version formats: "9.0.50", "tomcat-9.0.50", "9.0.50-CI", etc.
     $cleanVersion = $Version -replace '^[^0-9]*', ''
+    $cleanVersion = $cleanVersion -replace '[^0-9.]*$', ''
     
     $parts = $cleanVersion.Split(".")
-    $major = $(if ($parts.Count -gt 0) { [int]$parts[0] } else { 0 })
-    $minor = $(if ($parts.Count -gt 1) { [int]$parts[1] } else { 0 })
-    $patch = $(if ($parts.Count -gt 2) { [int]($parts[2] -replace '[^0-9].*', '') } else { 0 })
+    $major = $(if ($parts.Count -ge 1) { [int]$parts[0] } else { 0 })
+    $minor = $(if ($parts.Count -ge 2) { [int]$parts[1] } else { 0 })
+    $patch = $(if ($parts.Count -ge 3) { [int]($parts[2] -replace '[^0-9].*', '') } else { 0 })
+    
+    # Handle empty minor/patch
+    if (-not $minor) { $minor = 0 }
+    if (-not $patch) { $patch = 0 }
     
     # Support added in:
     # 9.0.0.M6, 8.5.1, 8.0.35, 7.0.69

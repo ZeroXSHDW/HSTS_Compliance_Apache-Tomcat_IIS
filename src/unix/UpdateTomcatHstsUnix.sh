@@ -277,9 +277,10 @@ load_config() {
 
 # Function: Find all HSTS header definitions in configuration
 # Parameters: config_content
-# Returns: Array of HSTS header locations and details
+# Returns: Array of HSTS header locations and details (format: line_num:type:detail)
 # Each filter block with HSTS config counts as 1 header
 # Direct Strict-Transport-Security headers count as 1 header each
+# Format: line_num:filter:found or line_num:header:value_snippet
 find_all_hsts_headers() {
     local config_content="$1"
     local headers=()
@@ -315,7 +316,9 @@ find_all_hsts_headers() {
             # Skip if part of filter configuration (contains HSTS-related param names)
             if echo "$line" | grep -qiE 'Strict-Transport-Security'; then
                 if ! echo "$line" | grep -qiE 'hstsMaxAgeSeconds|hstsIncludeSubDomains|HttpHeaderSecurityFilter|HstsHeaderFilter'; then
-                    headers+=("$line_num:header:$line")
+                    # Store just the header value snippet (first 80 chars) for consistency
+                    local header_snippet=$(echo "$line" | grep -oE 'Strict-Transport-Security[^<]*' | head -c 80)
+                    headers+=("$line_num:header:$header_snippet")
                 fi
             fi
         fi
@@ -466,25 +469,78 @@ audit_hsts_headers() {
     
     # Check for filter-based HSTS configuration (Tomcat specific)
     if echo "$config_content" | grep -qi "hstsMaxAgeSeconds"; then
-        # Extract the FIRST value of hstsMaxAgeSeconds (grep -m 1 limits to first match)
-        # Note: When multiple HSTS filters exist, we report on the first one found
-        # and remove duplicates during configuration
-        local max_age_val=$(echo "$config_content" | sed -n '/hstsMaxAgeSeconds/{n;p;}' | grep -o '[0-9]\+' | head -1)
-        # Fallback if it's on the same line
+        # Extract the FIRST value of hstsMaxAgeSeconds using robust method
+        # Supports multi-line XML format: <param-name>hstsMaxAgeSeconds</param-name><param-value>NNN</param-value>
+        # Use awk with standard syntax (no gawk-specific match array)
+        local max_age_val=$(echo "$config_content" | awk '
+            /<param-name>hstsMaxAgeSeconds[[:space:]]*<\/param-name>/ { found=1; next }
+            found && /<param-value>/ {
+                if (match($0, /<param-value>[0-9]+/)) {
+                    val = substr($0, RSTART, RLENGTH);
+                    gsub(/<param-value>|<\/param-value>/, "", val);
+                    print val;
+                    exit;
+                }
+                found=0;
+            }
+            found && /[0-9]+/ {
+                gsub(/[^0-9]/, "", $0);
+                if ($0 != "") { print $0; exit }
+                found=0;
+            }
+        ' | head -1)
+        
+        # Fallback: grep-based extraction
         if [[ -z "$max_age_val" ]]; then
-            max_age_val=$(echo "$config_content" | grep "hstsMaxAgeSeconds" | sed 's/.*hstsMaxAgeSeconds.*\>\([0-9]\+\)<.*/\1/' | grep -o '^[0-9]\+$' | head -1)
+            max_age_val=$(echo "$config_content" | grep -A1 "hstsMaxAgeSeconds" | grep -oE '[0-9]+' | head -1)
         fi
         
         # Extract includeSubDomains value (first occurrence only)
-        local include_subdomains_val=$(echo "$config_content" | sed -n '/hstsIncludeSubDomains/{n;p;}' | grep -io "true\|false" | head -1)
+        local include_subdomains_val=$(echo "$config_content" | awk '
+            /<param-name>hstsIncludeSubDomains[[:space:]]*<\/param-name>/ { found=1; next }
+            found && /<param-value>/ {
+                if (match($0, /<param-value>(true|false)/)) {
+                    val = substr($0, RSTART, RLENGTH);
+                    gsub(/<param-value>|<\/param-value>/, "", val);
+                    print val;
+                    exit;
+                }
+                found=0;
+            }
+            found && /(true|false)/ {
+                if ($0 ~ /true/) print "true";
+                else print "false";
+                exit;
+            }
+        ' | head -1)
+        
+        # Fallback: simple grep for true/false
         if [[ -z "$include_subdomains_val" ]]; then
-            include_subdomains_val=$(echo "$config_content" | grep "hstsIncludeSubDomains" | grep -io "true\|false" | head -1)
+            include_subdomains_val=$(echo "$config_content" | grep -i "hstsIncludeSubDomains" | grep -io "true\|false" | head -1)
         fi
         
         # Extract preload value (first occurrence only)
-        local preload_val=$(echo "$config_content" | sed -n '/hstsPreload/{n;p;}' | grep -io "true\|false" | head -1)
+        local preload_val=$(echo "$config_content" | awk '
+            /<param-name>hstsPreload[[:space:]]*<\/param-name>/ { found=1; next }
+            found && /<param-value>/ {
+                if (match($0, /<param-value>(true|false)/)) {
+                    val = substr($0, RSTART, RLENGTH);
+                    gsub(/<param-value>|<\/param-value>/, "", val);
+                    print val;
+                    exit;
+                }
+                found=0;
+            }
+            found && /(true|false)/ {
+                if ($0 ~ /true/) print "true";
+                else print "false";
+                exit;
+            }
+        ' | head -1)
+        
+        # Fallback: simple grep for true/false
         if [[ -z "$preload_val" ]]; then
-            preload_val=$(echo "$config_content" | grep "hstsPreload" | grep -io "true\|false" | head -1)
+            preload_val=$(echo "$config_content" | grep -i "hstsPreload" | grep -io "true\|false" | head -1)
         fi
         
         log_message "=== Current Filter-Based HSTS Configuration ==="
@@ -541,7 +597,12 @@ audit_hsts_headers() {
     
     # Check for direct header definitions (Strict-Transport-Security)
     # Only count direct headers that are NOT part of filter configuration
-    local direct_headers=$(echo "$config_content" | grep -i "Strict-Transport-Security" | grep -v "^#" | grep -v "^[[:space:]]*#" | grep -v "hstsMaxAgeSeconds\|hstsIncludeSubDomains\|HttpHeaderSecurityFilter\|HstsHeaderFilter" || true)
+    # Filter out HSTS filter-related content but preserve valid direct Strict-Transport-Security headers
+    local direct_headers=$(echo "$config_content" | grep -i "Strict-Transport-Security" | grep -v "^#" | grep -v "^[[:space:]]*#" || true)
+    # Further filter only if the line contains HSTS filter parameter names (not direct headers)
+    if [[ -n "$direct_headers" ]]; then
+        direct_headers=$(echo "$direct_headers" | grep -v "hstsMaxAgeSeconds" | grep -v "hstsIncludeSubDomains" | grep -v "HttpHeaderSecurityFilter" | grep -v "HstsHeaderFilter" || true)
+    fi
     if [[ -n "$direct_headers" ]]; then
         # Filter out empty lines if any
         direct_headers=$(echo "$direct_headers" | grep . || true)
@@ -759,6 +820,7 @@ apply_compliant_hsts() {
             # Validate the generated XML
             if ! validate_xml "$output_file" 2>/dev/null; then
                 log_error "Generated XML is invalid. Attempting to fix..."
+                # Check if XML declaration already exists or needs prepending
                 if ! grep -q "<?xml" "$output_file"; then
                     # Prepend XML declaration using bash
                     local temp_with_xml=$(mktemp) || {
@@ -769,6 +831,21 @@ apply_compliant_hsts() {
                     printf '<?xml version="1.0" encoding="UTF-8"?>\n' > "$temp_with_xml"
                     cat "$output_file" >> "$temp_with_xml"
                     mv "$temp_with_xml" "$output_file"
+                fi
+                # Re-validate after potential fix
+                if ! validate_xml "$output_file" 2>/dev/null; then
+                    log_error "XML validation still failed after attempted fix"
+                    # Try to restore from backup if available
+                    if [[ -n "$BACKUP_PATH" ]] && [[ -f "$BACKUP_PATH" ]]; then
+                        log_message "Attempting rollback from backup"
+                        if cp "$BACKUP_PATH" "$output_file" 2>/dev/null; then
+                            log_message "Rollback: Restored original configuration from backup"
+                        else
+                            log_error "Rollback failed - manual restoration required from: $BACKUP_PATH"
+                        fi
+                    fi
+                    CONFIGURE_RESULT="XML validation failed - configuration not applied"
+                    return 1
                 fi
             fi
         else
@@ -1557,7 +1634,8 @@ get_tomcat_conf_paths() {
         fi
     done < <(find /opt /usr/local /var/lib /usr/share /etc -type f -name "server.xml" -path "*/conf/server.xml" 2>/dev/null)
     
-    # Check CATALINA_BASE and CATALINA_HOME
+    # Check CATALINA_BASE and CATALINA_HOME (checked earlier in get_tomcat_conf_paths,
+    # this section is reached only if no custom paths were provided)
     if [[ -n "${CATALINA_BASE:-}" ]] && [[ -d "${CATALINA_BASE}/conf" ]]; then
         local cb_conf="$CATALINA_BASE/conf"
         if [[ -f "$cb_conf/server.xml" ]]; then
@@ -1590,17 +1668,6 @@ get_tomcat_conf_paths() {
                 log_message "Found Tomcat via CATALINA_HOME: ${ch_conf}"
             fi
         fi
-    fi
-    
-    if [[ ${#conf_paths[@]} -eq 0 ]]; then
-        log_error "Could not locate Tomcat configuration directory."
-        log_error "  - Ensure Tomcat is installed on this Linux/Unix server"
-        log_error "  - Check for server.xml: sudo find /opt /usr/local /var/lib -name server.xml"
-        log_error "  - Set CATALINA_HOME or CATALINA_BASE environment variables"
-        log_error "  - Or specify a custom path: $SCRIPT_NAME --custom-conf=/path/to/conf"
-        log_error "  - Or specify multiple paths: $SCRIPT_NAME --custom-conf=/path1 --custom-conf=/path2"
-        log_error "  - Or specify a paths file: $SCRIPT_NAME --custom-paths-file=/path/to/file"
-        return 1
     fi
     
     # Return all found paths as newline-separated list
