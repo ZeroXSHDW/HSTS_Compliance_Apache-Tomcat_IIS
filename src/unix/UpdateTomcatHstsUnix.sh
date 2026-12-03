@@ -666,48 +666,56 @@ audit_hsts_headers() {
 remove_all_hsts_configs() {
     local config_content="$1"
     local output_file="$2"
-    
+
     # Use a temporary file for intermediate steps
-    local temp_xml=$(mktemp)
+    local temp_xml
+    temp_xml=$(mktemp) || {
+        log_error "Failed to create temporary file"
+        return 1
+    }
+    TEMP_FILES+=("$temp_xml")
     echo "$config_content" > "$temp_xml"
-    
+
     # Remove filter and filter-mapping blocks containing HSTS keywords
     # Robust awk script that handles both single-line and multi-line blocks
     # Safely excludes only HSTS-related filters while preserving other content
+    # Note: Must handle both standard <filter> tags and tags with attributes like <filter id="...">
     awk '
-    BEGIN { found_in_block = 0 }
-    
-    # When we encounter a filter or filter-mapping opening tag
-    /<filter>|<filter-mapping>/ {
+    BEGIN { found_in_block = 0; was_in_block = 0 }
+
+    # When we encounter a filter or filter-mapping opening tag (with or without attributes)
+    /<[a-zA-Z:]*filter[^>]*>|<[a-zA-Z:]*filter-mapping[^>]*>/ {
         # Check if this is a single-line block (has closing tag on same line)
-        if (/<filter>.*<\/filter>|<filter-mapping>.*<\/filter-mapping>/) {
+        if (/>.*<\/[a-zA-Z:]*filter>|/>.*<\/[a-zA-Z:]*filter-mapping>/) {
             # Single-line block: only print if it does NOT contain HSTS keywords
-            if ($0 !~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org\.apache\.catalina\.filters\.HttpHeaderSecurityFilter/) {
+            if ($0 !~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org[.]apache[.]catalina[.]filters[.]HttpHeaderSecurityFilter/) {
                 print $0
             }
             next
         }
-        
+
         # Multi-line block: collect lines until closing tag
         found_in_block = 0
+        was_in_block = 1
         block = $0
         while ((getline line) > 0) {
             block = block "\n" line
-            if (line ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org\.apache\.catalina\.filters\.HttpHeaderSecurityFilter/) found_in_block = 1
+            if (line ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org[.]apache[.]catalina[.]filters[.]HttpHeaderSecurityFilter/) found_in_block = 1
             if (line ~ /<\/filter>|<\/filter-mapping>/) break
         }
-        
-        # Only print if no HSTS keywords were found in the block
-        if (!found_in_block) {
-            print block
+        if (was_in_block) {
+            # Only print if no HSTS keywords were found in the block
+            if (!found_in_block) {
+                print block
+            }
+            was_in_block = 0
         }
     }
-    
+
     # Print all other lines unchanged
-    !/<filter>|<filter-mapping>/ { print }
+    !/<[a-zA-Z:]*filter>|<[a-zA-Z:]*filter-mapping>/ { print }
     ' "$temp_xml" > "$output_file"
-    
-    rm -f "$temp_xml"
+
     return 0
 }
 
