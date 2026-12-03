@@ -719,7 +719,6 @@ write_log "Tomcat $test_version installation completed successfully" "INFO"
 # Remove all other uncommented <user ...> entries
 if [ -n "$USERNAME" ] && [ -n "$PASSWORD" ] && [ -n "$ROLES" ]; then
     esc_user=$(echo "$USERNAME" | sed 's/[&/\]/\\&/g')
-    esc_pass=$(echo "$PASSWORD" | sed 's/[&/\]/\\&/g')
     esc_roles=$(echo "$ROLES" | sed 's/[&/\]/\\&/g')
     
     # Remove all uncommented <user ...> lines
@@ -727,12 +726,12 @@ if [ -n "$USERNAME" ] && [ -n "$PASSWORD" ] && [ -n "$ROLES" ]; then
         # GNU sed
         sed -i '/^[[:space:]]*<user /d' "$users_xml"
         # Insert the specified user before </tomcat-users>
-        sed -i "/<\/tomcat-users>/i \\  <user username=\"$esc_user\" password=\"$esc_pass\" roles=\"$esc_roles\"/>" "$users_xml"
+        sed -i "/<\/tomcat-users>/i \\  <user username=\"$esc_user\" password=\"$hash\" roles=\"$esc_roles\"/>" "$users_xml"
     else
         # BSD/macOS sed
         sed -i '' '/^[[:space:]]*<user /d' "$users_xml"
         sed -i '' "/<\/tomcat-users>/i\\
-  <user username=\"$esc_user\" password=\"$esc_pass\" roles=\"$esc_roles\"/>" "$users_xml"
+  <user username=\"$esc_user\" password=\"$hash\" roles=\"$esc_roles\"/>" "$users_xml"
     fi
     echo "[INFO] Only user $USERNAME is present in tomcat-users.xml."
 fi

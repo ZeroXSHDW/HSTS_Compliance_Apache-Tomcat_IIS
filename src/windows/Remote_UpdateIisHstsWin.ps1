@@ -828,7 +828,11 @@ foreach ($server in $uniqueServers) {
                         $customHeaders = @()
                         try {
                             # XPath for IIS customHeaders (handles both native and local-name)
-                            $headerNodes = $ParsedConfig.SelectNodes("//customHeaders/add") -or $ParsedConfig.SelectNodes("//*[local-name()='customHeaders']/*[local-name()='add']")
+                            $headerNodes1 = $ParsedConfig.SelectNodes("//customHeaders/add")
+                            if (-not $headerNodes1) {
+                                $headerNodes1 = $ParsedConfig.SelectNodes("//*[local-name()='customHeaders']/*[local-name()='add']")
+                            }
+                            $headerNodes = $headerNodes1
                             if ($headerNodes) {
                                 foreach ($node in $headerNodes) {
                                     $customHeaders += @{

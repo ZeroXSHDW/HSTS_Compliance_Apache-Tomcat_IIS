@@ -137,7 +137,7 @@ foreach ($file in $exampleFiles.GetEnumerator()) {
         }
     }
     else {
-        Log-TestResult "Example_$($file.Key)" "FAIL" "File not found"
+        Write-TestResult "Example_$($file.Key)" "FAIL" "File not found"
     }
 }
 

@@ -1608,7 +1608,7 @@ try {
         Write-LogError "  - Or specify a custom path: -ConfigPath 'C:\path\to\web.config'"
         Write-LogError "  - Or specify multiple paths: -CustomPaths @('C:\path1\web.config', 'C:\path2')"
         Write-LogError "  - Or specify a paths file: -CustomPathsFile 'C:\paths.txt' (one path per line)"
-        return 1
+        exit 1
     }
     
     # Detect and log IIS version

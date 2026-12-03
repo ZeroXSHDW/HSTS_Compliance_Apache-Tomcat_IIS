@@ -1763,7 +1763,7 @@ try {
         Write-LogError "  - Or specify a custom path: -TomcatConfPath 'C:\path\to\tomcat\conf'"
         Write-LogError "  - Or specify multiple paths: -CustomPaths @('C:\path1\conf', 'C:\path2\conf')"
         Write-LogError "  - Or specify a paths file: -CustomPathsFile 'C:\paths.txt' (one path per line)"
-        return 1
+        exit 1
     }
     
     # Collect all web.xml files from all configuration directories
@@ -1806,7 +1806,7 @@ try {
     
     if ($webXmlFiles.Count -eq 0) {
         Write-LogError "No web.xml files found to process"
-        return 1
+        exit 1
     }
     
     # Process each web.xml file
