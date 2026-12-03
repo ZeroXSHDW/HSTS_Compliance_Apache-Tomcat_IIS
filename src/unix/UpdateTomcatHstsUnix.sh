@@ -383,6 +383,11 @@ is_compliant_header() {
 # Parameters: config_content
 # Returns: Exit code 0 if correctly configured, 1 if not, plus details
 audit_hsts_headers() {
+    # Reset audit tracking variables to prevent stale values from previous files
+    AUDIT_CURRENT_MAX_AGE=""
+    AUDIT_CURRENT_SUBDOMAINS=""
+    AUDIT_CURRENT_PRELOAD=""
+    
     local config_content="$1"
     local all_headers
     local header_count=0

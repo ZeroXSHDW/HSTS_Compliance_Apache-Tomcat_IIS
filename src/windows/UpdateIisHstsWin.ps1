@@ -999,8 +999,8 @@ function Test-HstsHeaders {
             if ($customHeaders.Count -gt 0) {
                 Write-LogMessage "Custom headers found in configuration:"
                 foreach ($h in ($customHeaders | Select-Object -First 10)) {
-                    $hName = $h.name ?? "(unnamed)"
-                    $hValue = $h.value ?? "(no value)"
+                    $hName = if ($h.name) { $h.name } else { "(unnamed)" }
+                    $hValue = if ($h.value) { $h.value } else { "(no value)" }
                     Write-LogMessage "  - ${hName}: ${hValue}"
                 }
             }
@@ -1252,8 +1252,15 @@ function Invoke-HstsCompliantPatch {
         # First, remove all existing HSTS headers
         Remove-AllHstsHeaders -ParsedConfig $ParsedConfig
         
-        # Ensure system.webServer section exists
-        $systemWebServerNode = $ParsedConfig.configuration.SelectSingleNode("system.webServer")
+        # Ensure system.webServer section exists (use local-name XPath to avoid dot-in-name issues in XPath 1.0)
+        # Create namespace manager if not already available
+        if (-not $nsManager) {
+            $nsManager = New-Object System.Xml.XmlNamespaceManager($ParsedConfig.NameTable)
+            $nsManager.AddNamespace("ns", "http://xmlns.jcp.org/xml/ns/javaee")
+            $nsManager.AddNamespace("javaee", "http://xmlns.jcp.org/xml/ns/javaee")
+            $nsManager.AddNamespace("jakartaee", "https://jakarta.ee/xml/ns/jakartaee")
+        }
+        $systemWebServerNode = $ParsedConfig.SelectSingleNode("//*[local-name()='system.webServer']", $nsManager)
         if ($null -eq $systemWebServerNode) {
             $systemWebServer = $ParsedConfig.CreateElement("system.webServer")
             $null = $ParsedConfig.configuration.AppendChild($systemWebServer)
