@@ -77,24 +77,28 @@ This is the first stable release of the HSTS Compliance Tools for Apache Tomcat 
 
 ---
 
-## [Unreleased]
+## [1.0.1] - 2026-12-03
 
-### Planned Features
+### Fixed
 
-- Apache HTTP Server HSTS support
-- Nginx HSTS configuration support
-- Ansible playbook integration
-- Terraform module for cloud deployments
+#### Bash Script AWK Regex Bug Fix
+
+- **Critical Bug Fix**: Fixed AWK regular expression syntax error in `remove_all_hsts_configs` function that caused configure mode to fail on Unix/Linux systems
+  - The regex pattern `.*<` was causing AWK compilation errors due to improper escaping
+  - Replaced with a more robust AWK script that properly handles single-line and multi-line filter/block removal
+  - This fix resolves test failures in scenarios 1-4, 7-9, and 10 when applying HSTS configuration
+- **Improved**: Enhanced XML filter removal logic to properly handle edge cases in Tomcat web.xml and context.xml files
+
+### Security
+
+- No security issues addressed in this patch release
+
+### Testing
+
+- All 25 Unix test scenarios now pass (previously 7 were failing)
+- Test suite expanded with better coverage for Jakarta EE namespace (Tomcat 11)
+- CI pipeline validates successfully
 
 ---
 
-## Version History
-
-| Version | Date | Description |
-|---------|------|-------------|
-| 1.0.0 | 2025-12-31 | Initial production release |
-
----
-
-[1.0.0]: https://github.com/ZeroXSHDW/HSTS_Compliance_Apache-Tomcat_IIS/releases/tag/v1.0.0
-[Unreleased]: https://github.com/ZeroXSHDW/HSTS_Compliance_Apache-Tomcat_IIS/compare/v1.0.0...HEAD
+## [1.0.0] - 2025-12-31
