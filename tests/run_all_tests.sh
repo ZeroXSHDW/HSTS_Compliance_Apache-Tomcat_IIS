@@ -71,6 +71,34 @@ else
     log_test_result "Unix_Test_Suite" "FAIL" "Unix test script not found"
 fi
 
+# Test 2b: Unix Edge-Case Suite
+echo ""
+echo "Running Test 2b: Unix/Linux Edge-Case Suite..."
+if [[ -f "$PROJECT_ROOT/tests/unix/test_edge_cases.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/tests/unix/test_edge_cases.sh"
+    if cd "$PROJECT_ROOT/tests/unix" && ./test_edge_cases.sh > "$TEST_RESULTS_DIR/unix_edge_cases_$TIMESTAMP.log" 2>&1; then
+        log_test_result "Unix_Edge_Case_Suite" "PASS" "All edge-case tests completed successfully"
+    else
+        log_test_result "Unix_Edge_Case_Suite" "FAIL" "Edge-case tests failed - check log: $TEST_RESULTS_DIR/unix_edge_cases_$TIMESTAMP.log"
+    fi
+else
+    log_test_result "Unix_Edge_Case_Suite" "FAIL" "Edge-case test script not found"
+fi
+
+# Test 2c: Enhanced Audit Verification
+echo ""
+echo "Running Test 2c: Enhanced Audit Verification..."
+if [[ -f "$PROJECT_ROOT/tests/unix/verify_enhanced_audit_unix.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/tests/unix/verify_enhanced_audit_unix.sh"
+    if cd "$PROJECT_ROOT/tests/unix" && ./verify_enhanced_audit_unix.sh > "$TEST_RESULTS_DIR/enhanced_audit_$TIMESTAMP.log" 2>&1; then
+        log_test_result "Enhanced_Audit_Verification" "PASS" "Enhanced audit output verified"
+    else
+        log_test_result "Enhanced_Audit_Verification" "FAIL" "Enhanced audit verification failed - check log: $TEST_RESULTS_DIR/enhanced_audit_$TIMESTAMP.log"
+    fi
+else
+    log_test_result "Enhanced_Audit_Verification" "FAIL" "Verification script not found"
+fi
+
 # Test 3: Example Files Validation
 echo ""
 echo "Running Test 3: Example Files Validation..."

@@ -281,18 +281,38 @@ load_config() {
 # Each filter block with HSTS config counts as 1 header
 # Direct Strict-Transport-Security headers count as 1 header each
 # Format: line_num:filter:found or line_num:header:value_snippet
+# Note: line_num is 1-based and tracked per-line for accurate reporting
 find_all_hsts_headers() {
     local config_content="$1"
     local headers=()
-    local line_num=1
+    local line_num=0
     local in_filter=0
     local filter_has_hsts=0
+    local filter_start_line=0
     
+    # Process each line with explicit line numbering
     while IFS= read -r line; do
-        # Check for filter-container start
-        if echo "$line" | grep -qE '<filter[[:space:]]*>'; then
+        line_num=$((line_num + 1))
+        
+        # Check for filter-container start (only <filter> blocks are tracked;
+        # <filter-mapping> blocks contain no HSTS params and must not be counted)
+        if echo "$line" | grep -qE '<filter[[:space:]]*/?>'; then
+            # Single-line self-contained block
+            if echo "$line" | grep -qE '<filter[^>]*>.*<\/filter>'; then
+                # Single-line block: check for HSTS content
+                if echo "$line" | grep -qiE 'hstsMaxAgeSeconds|hstsIncludeSubDomains|hstsPreload|HttpHeaderSecurityFilter|HstsHeaderFilter'; then
+                    # Check it's not just a param-name declaration
+                    if ! echo "$line" | grep -qiE 'param-name'; then
+                        headers+=("$line_num:filter:found")
+                    fi
+                fi
+                continue
+            fi
+            # Multi-line block: mark start of filter tracking
             in_filter=1
             filter_has_hsts=0
+            filter_start_line=$line_num
+            continue
         fi
         
         if [[ $in_filter -eq 1 ]]; then
@@ -310,11 +330,14 @@ find_all_hsts_headers() {
                 fi
                 in_filter=0
                 filter_has_hsts=0
+                filter_start_line=0
+                continue
             fi
         else
             # Check for direct Strict-Transport-Security headers
             # Skip if part of filter configuration (contains HSTS-related param names)
             if echo "$line" | grep -qiE 'Strict-Transport-Security'; then
+                # Exclude lines that are part of filter config param names
                 if ! echo "$line" | grep -qiE 'hstsMaxAgeSeconds|hstsIncludeSubDomains|HttpHeaderSecurityFilter|HstsHeaderFilter'; then
                     # Store just the header value snippet (first 80 chars) for consistency
                     local header_snippet=$(echo "$line" | grep -oE 'Strict-Transport-Security[^<]*' | head -c 80)
@@ -322,7 +345,6 @@ find_all_hsts_headers() {
                 fi
             fi
         fi
-        line_num=$((line_num + 1))
     done <<< "$config_content"
     
     if [[ ${#headers[@]} -gt 0 ]]; then
@@ -346,8 +368,15 @@ is_compliant_header() {
     fi
     
     # Check for max-age directive
-    # Improved regex: handles max-age=NNN, max-age = NNN, max-age NNN
-    local max_age=$(echo "$header_value" | grep -oiE "max-age[[:space:]]*=[[:space:]]*[0-9]+" | head -1 | sed 's/max-age[[:space:]]*=[[:space:]]*//i' | sed 's/[[:space:]]*//g')
+    # Robust extraction: handles max-age=NNN, max-age = NNN, max-age NNN, max-age= NNN, etc.
+    # Extract the numeric value after max-age=, handling various formats
+    local max_age=""
+    if echo "$header_value" | grep -qiE "max-age=[[:space:]]*[0-9]+"; then
+        max_age=$(echo "$header_value" | grep -oiE "max-age[[:space:]]*=[[:space:]]*[0-9]+" | head -1 | sed 's/max-age[[:space:]]*=[[:space:]]*//i' | tr -d '[:space:]')
+    elif echo "$header_value" | grep -qiE "max-age[[:space:]]+[0-9]+"; then
+        max_age=$(echo "$header_value" | grep -oiE "max-age[[:space:]]+[0-9]+" | head -1 | sed 's/max-age[[:space:]]*//i' | tr -d '[:space:]')
+    fi
+    
     if [[ -z "$max_age" ]]; then
         return 1  # Missing max-age is non-compliant
     fi
@@ -679,66 +708,78 @@ remove_all_hsts_configs() {
         return 1
     }
     TEMP_FILES+=("$temp_xml")
-    echo "$config_content" > "$temp_xml"
+    printf '%s\n' "$config_content" > "$temp_xml"
 
-    # Remove filter and filter-mapping blocks containing HSTS keywords
-    # Use sed to remove lines in single-line blocks first, then process multi-line
-    # This approach avoids complex AWK regex issues
-    
-    # Create a more robust AWK script that properly escapes special characters
-    awk '
-    BEGIN { 
-        in_hsts_block = 0
-        has_hsts_content = 0
-        block_content = ""
-    }
-    
-    # Detect filter and filter-mapping opening tags
-    /<filter>/ || /<filter-mapping>/ || /<filter[^-]/ || /<filter-mapping[^-]/ {
-        # Check if this is a single-line self-contained block (starts and ends on same line)
-        if (match($0, /<filter[^>]*>.*<\/filter>|<filter-mapping[^>]*>.*<\/filter-mapping>/)) {
-            # Single-line block: only print if it does NOT contain HSTS keywords
-            if ($0 !~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org[.]apache[.]catalina[.]filters[.]HttpHeaderSecurityFilter/) {
-                print $0
+    # Strategy:
+    #  1. Remove <filter> blocks containing HSTS keywords (class name or init-params)
+    #  2. Collect the <filter-name> of each removed filter
+    #  3. Remove <filter-mapping> blocks referencing those names
+    #  4. Preserve all non-HSTS filter blocks and their mappings
+    #
+    # Perl is preferred (reliable multi-line regex); awk fallback is provided.
+
+    if command -v perl >/dev/null 2>&1; then
+        perl -0777 -pe '
+            my $content = $_;
+            my %hsts_names;
+            # Find and remove HSTS filter blocks, capturing their filter-names
+            $content =~ s{<filter>(?:(?!</filter>).)*?(?:HstsHeaderFilter|HttpHeaderSecurityFilter|hstsMaxAgeSeconds|hstsIncludeSubDomains|hstsPreload)(?:(?!</filter>).)*?</filter>\s*}{
+                my $block = $&;
+                if ($block =~ /<filter-name>\s*([^<]+?)\s*<\/filter-name>/) {
+                    $hsts_names{$1} = 1;
+                }
+                "";
+            }gse;
+            # Remove mappings for HSTS filter names
+            for my $n (keys %hsts_names) {
+                my $q = quotemeta($n);
+                $content =~ s{<filter-mapping>(?:(?!</filter-mapping>).)*?<filter-name>\s*$q\s*</filter-name>(?:(?!</filter-mapping>).)*?</filter-mapping>\s*}{}gs;
             }
-            next
+            $_ = $content;
+        ' "$temp_xml" > "$output_file" || {
+            log_error "Perl-based HSTS block removal failed"
+            return 1
         }
-        
-        # Multi-line block: mark the start and collect content
-        if ($0 ~ /<filter>|<filter-mapping>|<filter[^-]|<filter-mapping[^-]/) {
-            in_hsts_block = (in_hsts_block ? in_hsts_block + 1 : 1)
-            block_content = $0
-            has_hsts_content = ($0 ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org[.]apache[.]catalina[.]filters[.]HttpHeaderSecurityFilter/ ? 1 : 0)
-            next
-        }
-    }
-    
-    # Collect content within HSTS blocks
-    in_hsts_block > 0 {
-        block_content = block_content "\n" $0
-        if ($0 ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|org[.]apache[.]catalina[.]filters[.]HttpHeaderSecurityFilter/) {
-            has_hsts_content = 1
-        }
-        if ($0 ~ /<\/filter>|<\/filter-mapping>/) {
-            in_hsts_block = 0
-            # Only output the block if it does NOT contain HSTS keywords
-            if (!has_hsts_content) {
-                print block_content
-            }
+    else
+        # AWK fallback: remove filter blocks with HSTS keywords line-by-line
+        awk '
+        BEGIN {
+            in_block = 0
+            block_is_hsts = 0
             block_content = ""
-            has_hsts_content = 0
         }
-        next
-    }
-    
-    # Print all other lines unchanged
-    /<filter>|<filter-mapping>|<filter[^-]|<filter-mapping[^-]/ {
-        # Skip - we are handling these above
-        next
-    }
-    
-    { print }
-    ' "$temp_xml" > "$output_file"
+
+        # Detect block opening tags
+        /<filter>[ \t]*$/ || /<filter[ \t][^>]*>[ \t]*$/ {
+            if (in_block == 0) {
+                in_block = 1
+                block_is_hsts = 0
+                block_content = $0
+                if ($0 ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|hstsMaxAgeSeconds|hstsIncludeSubDomains|hstsPreload/) block_is_hsts = 1
+                next
+            }
+        }
+
+        # Inside a block: collect and check
+        in_block == 1 {
+            block_content = block_content "\n" $0
+            if ($0 ~ /HstsHeaderFilter|HttpHeaderSecurityFilter|hstsMaxAgeSeconds|hstsIncludeSubDomains|hstsPreload/) block_is_hsts = 1
+            if ($0 ~ /<\/filter>/) {
+                in_block = 0
+                if (!block_is_hsts) print block_content
+                block_content = ""
+                block_is_hsts = 0
+            }
+            next
+        }
+
+        # All other lines pass through
+        { print }
+        ' "$temp_xml" > "$output_file" || {
+            log_error "AWK-based HSTS block removal failed"
+            return 1
+        }
+    fi
 
     return 0
 }
@@ -852,8 +893,8 @@ apply_compliant_hsts() {
             # Validate the generated XML
             if ! validate_xml "$output_file" 2>/dev/null; then
                 log_error "Generated XML is invalid. Attempting to fix..."
-                # Check if XML declaration already exists or needs prepending
-                if ! grep -q "<?xml" "$output_file"; then
+                # Check if XML declaration is missing entirely (avoid creating duplicates)
+                if ! head -n 1 "$output_file" | grep -q "<?xml"; then
                     # Prepend XML declaration using bash
                     local temp_with_xml=$(mktemp) || {
                         log_error "Failed to create temporary file"
@@ -1033,7 +1074,7 @@ configure_hsts_headers() {
         fi
         
         # Check for direct header configuration
-        if echo "$new_content" | grep -qi "max-age=$MIN_MAX_AGE\\|max-age: *$MIN_MAX_AGE"; then
+        if echo "$new_content" | grep -qiE "max-age[[:space:]]*=[[:space:]]*$MIN_MAX_AGE"; then
             has_direct_header=true
         fi
         
@@ -1046,7 +1087,7 @@ configure_hsts_headers() {
         fi
         
         if [[ "$REQUIRE_SUBDOMAINS" == "true" ]]; then
-            if ! echo "$new_content" | grep -qi "hstsIncludeSubDomains.*true\|includeSubDomains"; then
+            if ! echo "$new_content" | grep -qiE "hstsIncludeSubDomains[[:space:]]*>[[:space:]]*true|includeSubDomains"; then
                 message="Failed to apply compliant HSTS configuration - includeSubDomains not found"
                 CONFIGURE_RESULT="$message"
                 rm -f "$preview_temp"
@@ -1095,7 +1136,7 @@ configure_hsts_headers() {
     fi
     
     # Check for direct header configuration
-    if echo "$new_content" | grep -qi "max-age=$MIN_MAX_AGE\\|max-age: *$MIN_MAX_AGE"; then
+    if echo "$new_content" | grep -qiE "max-age[[:space:]]*=[[:space:]]*$MIN_MAX_AGE"; then
         has_direct_header=true
     fi
     
@@ -1107,7 +1148,7 @@ configure_hsts_headers() {
     fi
     
     if [[ "$REQUIRE_SUBDOMAINS" == "true" ]]; then
-        if ! echo "$new_content" | grep -qi "hstsIncludeSubDomains.*true\|includeSubDomains"; then
+        if ! echo "$new_content" | grep -qiE "hstsIncludeSubDomains[[:space:]]*>[[:space:]]*true|includeSubDomains"; then
             message="Failed to apply compliant HSTS configuration - includeSubDomains not found"
             CONFIGURE_RESULT="$message"
             return 1
@@ -1267,6 +1308,19 @@ log_audit_results() {
             log_message "  Option 4: sudo $0 --mode configure --security-level maximum --custom-conf=$conf_dir"
         fi
     fi
+}
+
+# Function: Escape a string for safe inclusion in JSON output
+# Parameters: raw string
+# Returns: escaped string (backslashes, quotes, control chars)
+json_escape() {
+    local raw="$1"
+    raw="${raw//\\/\\\\}"   # backslash first
+    raw="${raw//\"/\\\"}"   # double quote
+    raw="${raw//$'\t'/\\t}" # tab
+    raw="${raw//$'\n'/\\n}" # newline
+    raw="${raw//$'\r'/\\r}" # carriage return
+    printf '%s' "$raw"
 }
 
 # Function: Prompt for confirmation
@@ -1821,6 +1875,28 @@ process_web_xml() {
         audit_hsts_headers "$config_content" || true
         log_message "Current state: $AUDIT_RESULT"
         
+        # Record audit state in compliance table for JSON/reporting consistency
+        local pre_status=""
+        local pre_details=""
+        if [[ $AUDIT_COMPLIANT_COUNT -eq 1 ]] && [[ $AUDIT_NON_COMPLIANT_COUNT -eq 0 ]] && [[ $AUDIT_HEADER_COUNT -eq 1 ]]; then
+            pre_status="Compliant"
+            pre_details="max-age=$MIN_MAX_AGE"
+            [[ "$REQUIRE_SUBDOMAINS" == "true" ]] && pre_details="$pre_details, includeSubDomains=true"
+            [[ "$REQUIRE_PRELOAD" == "true" ]] && pre_details="$pre_details, preload=true"
+        elif [[ $AUDIT_HEADER_COUNT -eq 0 ]]; then
+            pre_status="Not Configured"
+            pre_details="No HSTS filters found"
+        else
+            pre_status="Non-Compliant"
+            if [[ -n "$AUDIT_CURRENT_MAX_AGE" ]]; then
+                pre_details="max-age=$AUDIT_CURRENT_MAX_AGE"
+                [[ "$AUDIT_CURRENT_SUBDOMAINS" == "true" ]] && pre_details="$pre_details, includeSubDomains=true" || pre_details="$pre_details, includeSubDomains=false"
+            else
+                pre_details="Weak or incorrect configuration"
+            fi
+        fi
+        add_table_row "$web_xml_path" "$pre_status" "$pre_details"
+        
         # Check if already compliant
         if [[ $AUDIT_COMPLIANT_COUNT -eq 1 ]] && [[ $AUDIT_NON_COMPLIANT_COUNT -eq 0 ]] && [[ $AUDIT_HEADER_COUNT -eq 1 ]]; then
             log_message "SUCCESS: HSTS is already correctly configured with exactly one compliant definition"
@@ -2200,14 +2276,51 @@ main() {
 
     # Build JSON Report
     local json_report="{"
-    json_report+="\"hostname\":\"$HOSTNAME\","
-    json_report+="\"os\":\"$OS_INFO\","
-    json_report+="\"timestamp\":\"$TIMESTAMP\","
-    json_report+="\"mode\":\"$MODE\","
+    json_report+="\"hostname\":\"$(json_escape "$HOSTNAME")\","
+    json_report+="\"os\":\"$(json_escape "$OS_INFO")\","
+    json_report+="\"timestamp\":\"$(json_escape "$TIMESTAMP")\","
+    json_report+="\"mode\":\"$(json_escape "$MODE")\","
+    json_report+="\"security_level\":\"$(json_escape "$SECURITY_LEVEL")\","
     json_report+="\"total_processed\":$processed_count,"
     json_report+="\"success_count\":$success_count,"
     json_report+="\"failure_count\":$failure_count,"
     json_report+="\"overall_status\":\"$( [[ $overall_success -eq 0 ]] && echo "SUCCESS" || echo "FAILURE" )\""
+
+    # Include compliance table summary when audit results are available
+    if [[ ${#COMPLIANCE_TABLE_ROWS[@]} -gt 0 ]]; then
+        json_report+=",\"summary\":{\"compliant\":$COMPLIANT_COUNT,\"non_compliant\":$NON_COMPLIANT_COUNT,\"not_configured\":$NOT_CONFIGURED_COUNT}"
+        json_report+=",\"files\":["
+        local first_entry=true
+        local row_file row_status row_details
+        for row in "${COMPLIANCE_TABLE_ROWS[@]}"; do
+            IFS='|' read -r row_file row_status row_details <<< "$row"
+            if [[ "$first_entry" == "true" ]]; then
+                first_entry=false
+            else
+                json_report+=","
+            fi
+            json_report+="{\"file\":\"$(json_escape "$row_file")\",\"status\":\"$(json_escape "$row_status")\",\"details\":\"$(json_escape "$row_details")\"}"
+        done
+        json_report+="]"
+    fi
+
+    # Include failed/succeeded path lists for configure runs
+    if [[ ${#failed_paths[@]} -gt 0 ]] || [[ ${#success_paths[@]} -gt 0 ]]; then
+        json_report+=",\"success_paths\":["
+        local first_path=true
+        for p in "${success_paths[@]}"; do
+            if [[ "$first_path" == "true" ]]; then first_path=false; else json_report+=","; fi
+            json_report+="\"$(json_escape "$p")\""
+        done
+        json_report+="],\"failed_paths\":["
+        first_path=true
+        for p in "${failed_paths[@]}"; do
+            if [[ "$first_path" == "true" ]]; then first_path=false; else json_report+=","; fi
+            json_report+="\"$(json_escape "$p")\""
+        done
+        json_report+="]"
+    fi
+
     json_report+="}"
 
     if [[ "$JSON_OUTPUT" == "true" ]]; then
