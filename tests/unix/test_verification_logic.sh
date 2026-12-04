@@ -251,6 +251,54 @@ test_dry_run() {
     fi
 }
 
+# Test 6: Jakarta namespace (Tomcat 11+) with non-compliant HSTS filter
+test_jakarta_namespace_config() {
+    log_message "=== Test 6: Jakarta Namespace with Non-Compliant HSTS ==="
+    
+    local test_xml='<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee
+                             https://jakarta.ee/xml/ns/jakartaee/web-app_5_0.xsd"
+         version="5.0">
+    <filter>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <init-param>
+            <param-name>hstsMaxAgeSeconds</param-name>
+            <param-value>86400</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsIncludeSubDomains</param-name>
+            <param-value>true</param-value>
+        </init-param>
+    </filter>
+    <filter-mapping>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+</web-app>'
+    
+    echo "$test_xml" > "$TEST_DIR/conf/web.xml"
+    
+    # Run configure mode (should upgrade max-age while preserving jakarta namespace)
+    if bash "$UNIX_SCRIPT" --mode configure --security-level high --custom-conf="$TEST_DIR/conf" 2>&1 | grep -q "SUCCESS"; then
+        log_success "Jakarta namespace config processed successfully"
+        
+        # Verify: max-age upgraded, jakarta namespace preserved
+        if grep -q "31536000" "$TEST_DIR/conf/web.xml" && grep -q "jakarta.ee" "$TEST_DIR/conf/web.xml"; then
+            log_success "Config upgraded correctly and jakarta namespace preserved"
+            return 0
+        else
+            log_failure "Config not properly upgraded or jakarta namespace lost"
+            return 1
+        fi
+    else
+        log_failure "Jakarta namespace config failed to process"
+        return 1
+    fi
+}
+
 # Main test execution
 main() {
     log_message "========================================="
@@ -265,7 +313,7 @@ main() {
     local failed_tests=0
     
     # Run all tests
-    for test_func in test_filter_based_config test_empty_config test_weak_config test_multiple_definitions test_dry_run; do
+    for test_func in test_filter_based_config test_empty_config test_weak_config test_multiple_definitions test_dry_run test_jakarta_namespace_config; do
         total_tests=$((total_tests + 1))
         setup_test_env  # Reset environment for each test
         

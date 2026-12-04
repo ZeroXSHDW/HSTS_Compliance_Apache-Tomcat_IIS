@@ -262,6 +262,37 @@ configure_test "Tomcat_11_Jakarta" "Tomcat 11 with jakarta.ee namespace" "SUCCES
 # Save original for restore
 cp "$web_xml_path" "$BACKUP_DIR/web.xml.Tomcat_11_Jakarta"
 
+# Scenario 5b: Tomcat 11 with Jakarta Namespace + Non-Compliant HSTS Filter
+write_log "Scenario 5b: Tomcat 11 with Jakarta Namespace + Non-Compliant HSTS Filter"
+cat > "$web_xml_path" << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="https://jakarta.ee/xml/ns/jakartaee
+                             https://jakarta.ee/xml/ns/jakartaee/web-app_5_0.xsd"
+         version="5.0">
+    <filter>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <init-param>
+            <param-name>hstsMaxAgeSeconds</param-name>
+            <param-value>86400</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsIncludeSubDomains</param-name>
+            <param-value>true</param-value>
+        </init-param>
+    </filter>
+    <filter-mapping>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+</web-app>
+EOF
+configure_test "Jakarta_Non_Compliant_HSTS" "Jakarta namespace with short max-age HSTS filter" "SUCCESS" "11.0.0" "high"
+# Save original for restore
+cp "$web_xml_path" "$BACKUP_DIR/web.xml.Jakarta_Non_Compliant_HSTS"
+
 # Scenario 6: JSON Reporting
 write_log "Scenario 6: JSON Reporting"
 cat > "$web_xml_path" << 'EOF'
