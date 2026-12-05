@@ -5,20 +5,18 @@
 This security scan analyzed the HSTS Compliance Apache Tomcat IIS project for potential security vulnerabilities, code quality issues, and unsafe practices.
 
 **Scan Date:** 2026-12-05
-**Scope:** All source files in `src/unix/`, `src/windows/`, and related directories
+**Scope:** All source files in `src/unix/`, `src/windows/`, `install/windows/`, and `install/unix/`
 
 ---
 
 ## 1. CRITICAL FINDINGS
 
-### ⚠️ CRITICAL: Hardcoded Secrets Found
+### ⚠️ CRITICAL: Hardcoded Default Passwords
 
 | Issue | Severity | Location | Description |
 |-------|----------|----------|-------------|
 | **Hardcoded default password** | Critical | `install/windows/TomcatManager.ps1`, line 10 | Default password `s3cretP@ssw0rd!` is hardcoded as the `[string]$Password` parameter default value. This password is used to configure Tomcat users and would be exposed in any script output or logs. |
 | **Hardcoded default password in remote script** | Critical | `install/windows/Remote_TomcatManager.ps1`, line 26 | Same hardcoded default password `s3cretP@ssw0rd!` appears in the remote Tomcat manager script. |
-| **Passwords transmitted without encryption** | High | `install/windows/TomcatManager.ps1`, line 664 | Password passed in plaintext to `Set-TomcatUser` function; no attempt to hash or secure the password during transmission. |
-| **Passwords in command-line arguments** | High | Multiple scripts | Password parameters could be visible in process listings (`ps aux`, `Get-Process`) when scripts are executed. |
 
 **Risk:** Immediate exposure of default credentials that could allow unauthorized access to Tomcat management interface. **Remediate:** Remove hardcoded defaults, make passwords required parameters, enforce secure password generation.
 
@@ -86,41 +84,55 @@ This security scan analyzed the HSTS Compliance Apache Tomcat IIS project for po
 
 ### 4.1 Critical Security Enhancements
 
-1. **Enable null byte path validation** - Uncomment the null byte check in `validate_file_path()` function (bash, lines 228-232)
+1. **Remove hardcoded default passwords** from `install/windows/TomcatManager.ps1` and `install/windows/Remote_TomcatManager.ps1`
+   - Make `-Password` a required parameter (remove default value)
+   - Add password complexity validation
+   - Hash passwords before writing to configuration files
 
-2. **Add path canonicalization** - Resolve symlinks and canonicalize paths before all file operations
+2. **Enable null byte validation** in `UpdateTomcatHstsUnix.sh`:
+   ```bash
+   # Uncomment lines 228-232
+   # Check for null bytes
+   if [[ "$file_path" =~ $'\0' ]]; then
+       log_error "Invalid path: contains null byte"
+       return 1
+   fi
+   ```
 
-3. **Add `--confirm` flag** - Additional confirmation step before actual configuration changes
+3. **Add path canonicalization** before all file operations
+   - Resolve symlinks and canonicalize paths before all file operations
 
 ### 4.2 Medium Priority Enhancements
 
-4. **Restrict script execution** - Consider adding shebang enforcement and permission checks (`chmod 750`)
+4. **Add `--confirm` flag** - Additional confirmation step before actual configuration changes
 
-5. **Add integrity checks** - Consider adding checksum verification of modified files
+5. **Restrict script execution** - Consider adding shebang enforcement and permission checks (`chmod 750`)
 
-6. **Enable path canonicalization** - For all file operations, resolve symlinks and canonicalize paths
+6. **Add integrity checks** - Consider adding checksum verification of modified files
 
-7. **Add network drive access controls** - For PowerShell scripts, consider restricting network drive scanning
+7. **Enable path canonicalization** - For all file operations, resolve symlinks and canonicalize paths
 
-8. **Add credential masking** - Mask passwords in log output and command-line arguments
+8. **Add network drive access controls** - For PowerShell scripts, consider restricting network drive scanning
+
+9. **Add credential masking** - Mask passwords in log output and command-line arguments
 
 ### 4.3 Code Quality Improvements
 
-9. **Add unit tests** for the audit functions with known good/bad configurations
+10. **Add unit tests** for the audit functions with known good/bad configurations
 
-10. **Add integration tests** with actual Tomcat/web.xml files
+11. **Add integration tests** with actual Tomcat/web.xml files
 
-11. **Add CI/CD pipeline security scanning** (dependency checks, secret scanning)
+12. **Add CI/CD pipeline security scanning** (dependency checks, secret scanning)
 
-12. **Consider adding signature verification** for downloaded/updated scripts
+13. **Consider adding signature verification** for downloaded/updated scripts
 
 ### 4.4 Installation Script Specific
 
-13. **Remove hardcoded default passwords** - Replace with required parameters or secure generation
+14. **Remove hardcoded default passwords** - Replace with required parameters or secure generation
 
-14. **Add password complexity validation** - Enforce strong password policies
+15. **Add password complexity validation** - Enforce strong password policies
 
-15. **Add password hashing before storage** - Ensure passwords are hashed before writing to tomcat-users.xml
+16. **Add password hashing before storage** - Ensure passwords are hashed before writing to tomcat-users.xml
 
 ---
 
