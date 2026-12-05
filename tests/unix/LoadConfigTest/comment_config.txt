@@ -1,0 +1,4 @@
+# Tomcat Configuration
+CATALINA_BASE=/opt/tomcat9
+# CATALINA_HOME is also set
+CATALINA_HOME=/opt/tomcat9

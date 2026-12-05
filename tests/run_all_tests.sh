@@ -99,6 +99,62 @@ else
     log_test_result "Enhanced_Audit_Verification" "FAIL" "Verification script not found"
 fi
 
+# Test 2d: Inline Argument Forms Test
+echo ""
+echo "Running Test 2d: Inline Argument Forms Test..."
+if [[ -f "$PROJECT_ROOT/tests/unix/test_inline_args.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/tests/unix/test_inline_args.sh"
+    if cd "$PROJECT_ROOT/tests/unix" && ./test_inline_args.sh > "$TEST_RESULTS_DIR/inline_args_$TIMESTAMP.log" 2>&1; then
+        log_test_result "Inline_Argument_Forms" "PASS" "All inline argument form tests completed successfully"
+    else
+        log_test_result "Inline_Argument_Forms" "FAIL" "Inline argument tests failed - check log: $TEST_RESULTS_DIR/inline_args_$TIMESTAMP.log"
+    fi
+else
+    log_test_result "Inline_Argument_Forms" "FAIL" "Inline argument test script not found"
+fi
+
+# Test 2e: Load Config Function Test
+echo ""
+echo "Running Test 2e: Load Config Function Test..."
+if [[ -f "$PROJECT_ROOT/tests/unix/test_load_config.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/tests/unix/test_load_config.sh"
+    if cd "$PROJECT_ROOT/tests/unix" && ./test_load_config.sh > "$TEST_RESULTS_DIR/load_config_$TIMESTAMP.log" 2>&1; then
+        log_test_result "Load_Config_Function" "PASS" "All load_config tests completed successfully"
+    else
+        log_test_result "Load_Config_Function" "FAIL" "load_config tests failed - check log: $TEST_RESULTS_DIR/load_config_$TIMESTAMP.log"
+    fi
+else
+    log_test_result "Load_Config_Function" "FAIL" "load_config test script not found"
+fi
+
+# Test 2f: Confirm Configure Function Test
+echo ""
+echo "Running Test 2f: Confirm Configure Function Test..."
+if [[ -f "$PROJECT_ROOT/tests/unix/test_confirm_configure.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/tests/unix/test_confirm_configure.sh"
+    if cd "$PROJECT_ROOT/tests/unix" && ./test_confirm_configure.sh > "$TEST_RESULTS_DIR/confirm_configure_$TIMESTAMP.log" 2>&1; then
+        log_test_result "Confirm_Configure_Function" "PASS" "All confirm_configure tests completed successfully"
+    else
+        log_test_result "Confirm_Configure_Function" "FAIL" "confirm_configure tests failed - check log: $TEST_RESULTS_DIR/confirm_configure_$TIMESTAMP.log"
+    fi
+else
+    log_test_result "Confirm_Configure_Function" "FAIL" "confirm_configure test script not found"
+fi
+
+# Test 2g: Report File Output Test
+echo ""
+echo "Running Test 2g: Report File Output Test..."
+if [[ -f "$PROJECT_ROOT/tests/unix/test_report_file.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/tests/unix/test_report_file.sh"
+    if cd "$PROJECT_ROOT/tests/unix" && ./test_report_file.sh > "$TEST_RESULTS_DIR/report_file_$TIMESTAMP.log" 2>&1; then
+        log_test_result "Report_File_Output" "PASS" "All report file tests completed successfully"
+    else
+        log_test_result "Report_File_Output" "FAIL" "Report file tests failed - check log: $TEST_RESULTS_DIR/report_file_$TIMESTAMP.log"
+    fi
+else
+    log_test_result "Report_File_Output" "FAIL" "Report file test script not found"
+fi
+
 # Test 3: Example Files Validation
 echo ""
 echo "Running Test 3: Example Files Validation..."

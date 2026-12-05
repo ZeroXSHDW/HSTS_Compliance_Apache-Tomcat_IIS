@@ -163,6 +163,57 @@ else
     check_test "Mixed_Forms" "FAIL" "Mixed forms failed (exit=$exit_code)"
 fi
 
+# ---------------------------------------------------------------------------
+# Scenario 7: All inline forms combined in configure mode (dry-run)
+# ---------------------------------------------------------------------------
+write_log "Scenario 7: All inline forms combined in configure mode (dry-run)"
+output=$("$SCRIPT_PATH" --mode configure --custom-conf=/tmp/hsts_test/conf --security-level=veryhigh --log-file="$TEST_DIR/s7.log" --report-file="$TEST_DIR/s7_report.json" --json --dry-run 2>&1)
+exit_code=$?
+if [[ $exit_code -eq 0 ]]; then
+    check_test "All_Inline_Forms" "PASS" "All inline forms combined executed (exit=$exit_code)"
+else
+    check_test "All_Inline_Forms" "FAIL" "All inline forms combined failed (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Scenario 8: Inline --mode form (if applicable)
+# Note: --mode uses spaced form in current implementation
+# ---------------------------------------------------------------------------
+write_log "Scenario 8: Verify --mode uses spaced form (standard behavior)"
+output=$("$SCRIPT_PATH" --mode audit --custom-conf=/tmp/hsts_test/conf --log-file="$TEST_DIR/s8.log" 2>&1)
+exit_code=$?
+if [[ $exit_code -eq 0 ]] || [[ $exit_code -eq 1 ]]; then
+    check_test "Mode_Spaced_Form" "PASS" "--mode spaced form works (exit=$exit_code)"
+else
+    check_test "Mode_Spaced_Form" "FAIL" "--mode spaced form failed (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Scenario 9: All security levels with inline forms
+# ---------------------------------------------------------------------------
+for level in basic high veryhigh maximum; do
+    write_log "Scenario 9.$level: Inline --security-level=$level"
+    output=$("$SCRIPT_PATH" --mode audit --custom-conf=/tmp/hsts_test/conf --security-level=$level --log-file="$TEST_DIR/s9_${level}.log" 2>&1)
+    exit_code=$?
+    if [[ $exit_code -eq 0 ]] || [[ $exit_code -eq 1 ]]; then
+        check_test "Inline_Security_Level_$level" "PASS" "Inline --security-level=$level executed (exit=$exit_code)"
+    else
+        check_test "Inline_Security_Level_$level" "FAIL" "Inline --security-level=$level failed (exit=$exit_code)"
+    fi
+done
+
+# ---------------------------------------------------------------------------
+# Scenario 10: Verify --non-interactive inline form
+# ---------------------------------------------------------------------------
+write_log "Scenario 10: Inline --non-interactive form"
+output=$("$SCRIPT_PATH" --mode configure --custom-conf=/tmp/hsts_test/conf --security-level=high --non-interactive --log-file="$TEST_DIR/s10.log" 2>&1)
+exit_code=$?
+if [[ $exit_code -eq 0 ]]; then
+    check_test "Inline_Non_Interactive" "PASS" "Inline --non-interactive executed (exit=$exit_code)"
+else
+    check_test "Inline_Non_Interactive" "FAIL" "Inline --non-interactive failed (exit=$exit_code)"
+fi
+
 # Print summary
 write_log "========================================"
 write_log "Inline Args Test Summary"

@@ -512,7 +512,9 @@ cat > "$web_xml_path" << 'EOF'
         <filter-name>HstsHeaderFilter</filter-name>
         <url-pattern>/*</url-pattern>
     </filter-mapping>
-    <!-- Strict-Transport-Security: max-age=31536000; includeSubDomains -->
+    <!-- Mixed scenario: filter-based HSTS present -->
+    <!-- Also has a direct HSTS header below -->
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
 </web-app>
 EOF
 configure_test "Mixed_Filter_And_Direct" "Mixed filter-based and direct HSTS headers" "SUCCESS" "9.0.50" "high"

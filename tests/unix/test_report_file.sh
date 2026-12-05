@@ -108,7 +108,7 @@ fi
 # Scenario 2: --report-file creates valid JSON
 # ---------------------------------------------------------------------------
 write_log "Scenario 2: --report-file creates valid JSON structure"
-if python3 -c "
+python3_result=$(python3 -c "
 import json, sys
 data = json.load(open('$TEST_DIR/report_test.json'))
 assert 'summary' in data, 'missing summary'
@@ -118,10 +118,11 @@ for f in data['files']:
     assert 'file' in f and 'status' in f and 'details' in f, 'file entry missing keys'
 assert 'security_level' in data, 'missing security_level'
 sys.exit(0)
-" 2>/dev/null; then
+" 2>&1)
+if [[ $? -eq 0 ]]; then
     check_test "Report_Valid_JSON" "PASS" "Report file is valid JSON with required structure"
 else
-    check_test "Report_Valid_JSON" "FAIL" "Report file is not valid JSON or missing required keys"
+    check_test "Report_Valid_JSON" "FAIL" "Report file is not valid JSON or missing required keys: $python3_result"
 fi
 
 # ---------------------------------------------------------------------------
@@ -148,29 +149,24 @@ cat > "$TEST_DIR/conf/web.xml" << 'EOF'
 </web-app>
 EOF
 
-# Run with the non-compliant config - don't suppress errors
-set -x
-script_exit=0
-"$SCRIPT_PATH" --mode audit --custom-conf="$TEST_DIR/conf" --report-file="$TEST_DIR/report_nc.json" --json 2>&1 || script_exit=$?
-set +x
-echo "Script exit code: $script_exit"
-ls -la "$TEST_DIR/report_nc.json"
+# Run with the non-compliant config
+"$SCRIPT_PATH" --mode audit --custom-conf="$TEST_DIR/conf" --report-file="$TEST_DIR/report_nc.json" --json --log-file="$TEST_DIR/report_nc.log" 2>/dev/null || true
 
 # Check that report file exists and has content
 if [[ -f "$TEST_DIR/report_nc.json" ]] && [[ -s "$TEST_DIR/report_nc.json" ]]; then
-    # Check that report has failure status
-    if python3 -c "
+    python3_result=$(python3 -c "
 import json, sys
 data = json.load(open('$TEST_DIR/report_nc.json'))
 assert data.get('overall_status') == 'FAILURE', f'expected FAILURE status, got {data.get(\"overall_status\")}'
 sys.exit(0)
-" 2>/dev/null; then
+" 2>&1)
+    if [[ $? -eq 0 ]]; then
         check_test "Report_Non_Compliant" "PASS" "Report correctly shows FAILURE for non-compliant config"
     else
-        check_test "Report_Non_Compliant" "FAIL" "Report does not show FAILURE status for non-compliant config"
+        check_test "Report_Non_Compliant" "FAIL" "Report does not show FAILURE status for non-compliant config: $python3_result"
     fi
 else
-    check_test "Report_Non_Compliant" "FAIL" "Report file not created or empty (exit=$script_exit)"
+    check_test "Report_Non_Compliant" "FAIL" "Report file not created or empty"
 fi
 
 # Restore the original compliant web.xml
@@ -188,9 +184,8 @@ cat > "$TEST_DIR/conf2/web.xml" << 'EOF'
 <web-app version="4.0"></web-app>
 EOF
 
-json_multi=$("$SCRIPT_PATH" --mode audit --custom-conf="$TEST_DIR/conf" --custom-conf="$TEST_DIR/conf2" --json --log-file="$TEST_DIR/json_multi.log" 2>/dev/null || true)
 report_multi="$TEST_DIR/report_multi.json"
-"$SCRIPT_PATH" --mode audit --custom-conf="$TEST_DIR/conf" --custom-conf="$TEST_DIR/conf2" --report-file="$report_multi" --json 2>/dev/null || true
+"$SCRIPT_PATH" --mode audit --custom-conf="$TEST_DIR/conf" --custom-conf="$TEST_DIR/conf2" --report-file="$report_multi" --json --log-file="$TEST_DIR/json_multi.log" 2>/dev/null || true
 
 # Check that report has multiple files entries
 file_count=$(python3 -c "
@@ -203,6 +198,41 @@ if [[ "$file_count" -ge 2 ]]; then
     check_test "Report_Multi_Paths" "PASS" "Report includes entries for multiple custom paths ($file_count files)"
 else
     check_test "Report_Multi_Paths" "FAIL" "Report only includes $file_count file(s), expected >= 2"
+fi
+
+# ---------------------------------------------------------------------------
+# Scenario 5: Verify report contains correct security_level
+# ---------------------------------------------------------------------------
+write_log "Scenario 5: Verify report security_level field"
+security_level_check=$(python3 -c "
+import json, sys
+data = json.load(open('$TEST_DIR/report_test.json'))
+assert data.get('security_level') == 'high', f'expected security_level=high, got {data.get(\"security_level\")}'
+sys.exit(0)
+" 2>&1)
+if [[ $? -eq 0 ]]; then
+    check_test "Report_Security_Level" "PASS" "Report contains correct security_level field"
+else
+    check_test "Report_Security_Level" "FAIL" "Report security_level incorrect: $security_level_check"
+fi
+
+# ---------------------------------------------------------------------------
+# Scenario 6: Verify report summary fields
+# ---------------------------------------------------------------------------
+write_log "Scenario 6: Verify report summary contains expected fields"
+summary_check=$(python3 -c "
+import json, sys
+data = json.load(open('$TEST_DIR/report_test.json'))
+summary = data.get('summary', {})
+assert 'compliant' in summary, 'missing compliant in summary'
+assert 'non_compliant' in summary, 'missing non_compliant in summary'
+assert 'not_configured' in summary, 'missing not_configured in summary'
+sys.exit(0)
+" 2>&1)
+if [[ $? -eq 0 ]]; then
+    check_test "Report_Summary_Fields" "PASS" "Report summary contains all expected fields"
+else
+    check_test "Report_Summary_Fields" "FAIL" "Report summary missing fields: $summary_check"
 fi
 
 # Print summary
