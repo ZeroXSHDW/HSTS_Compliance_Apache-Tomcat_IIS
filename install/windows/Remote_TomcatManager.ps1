@@ -23,7 +23,7 @@ param(
     [string]$Username = "tomcat",
     
     [Parameter(Mandatory=$false)]
-    [string]$Password = "s3cretP@ssw0rd!",
+    [string]$Password = "",
     
     [Parameter(Mandatory=$false)]
     [string]$Roles = "manager-gui,admin-gui",
@@ -35,6 +35,17 @@ param(
     [Parameter(Mandatory=$false)]
     [System.Management.Automation.PSCredential]$Credential = $null
 )
+
+# Security: Require non-empty password or prompt
+if ($Password -eq "") {
+    $Password = Read-Host -AsSecureString "Enter password for Tomcat user '$Username'"
+    if ($Password -is [string]) {
+        # Already plain text from Read-Host, use directly
+    } else {
+        # SecureString input - convert to plain text for processing
+        $Password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($Password))
+    }
+}
 
 $ErrorActionPreference = "Stop"
 

@@ -35,9 +35,12 @@ cd <repo-root>\install\windows
 - `-Action` (required): Action to perform - `install` or `uninstall`
 - `-TomcatVersion` (required for install): Tomcat major version (e.g., `7`, `8.5`, `9`, `10.0`, `10.1`)
 - `-Username` (optional): Admin username (default: `tomcat`)
-- `-Password` (optional): Admin password (default: `s3cretP@ssw0rd!`)
+- `-Password` (required): Admin password (must be provided - no default)
 - `-Roles` (optional): Comma-separated roles (default: `manager-gui,admin-gui`)
 - `-StartMode` (optional): Start mode - `service` (default) or `bat`
+
+> **Security Notice:** The `-Password` parameter is now required with no default value. 
+> You will be prompted to enter a password if not provided, or use `-Password` parameter directly.
 
 **What it does:**
 - Downloads the latest available patch for the specified Tomcat version
@@ -129,10 +132,12 @@ sudo ./tomcat_manager.sh -v 9.0 -u admin -w MySecurePass! -r manager,admin
 - `-p, --path` — Installation path (default: `/opt/tomcat`)
 - `-v, --version` — Tomcat major version (e.g., `7.0`, `8.5`, `9.0`, `10.0`, `10.1`)
 - `-u, --username` — Admin username (default: `tomcat`)
-- `-w, --password` — Admin password (default: `s3cret`)
+- `-w, --password` — Admin password (**required**, will prompt if not provided)
 - `-r, --roles` — Comma-separated roles (default: `manager,admin`)
 - `-s, --no-service` — Skip service installation
 - `-f, --no-firewall` — Skip firewall configuration
+
+> **Security Notice:** The `-w/--password` parameter is now **required**. If not provided, the script will prompt for it interactively.
 
 **What it does:**
 - Downloads and extracts the latest patch for the specified Tomcat version
@@ -143,13 +148,13 @@ sudo ./tomcat_manager.sh -v 9.0 -u admin -w MySecurePass! -r manager,admin
 
 **Examples:**
 ```bash
-# Install Tomcat 10.1
+# Install Tomcat 10.1 with password prompt
 sudo ./tomcat_manager.sh -v 10.1
 
-# Install Tomcat 9.0 with custom path and credentials
+# Install Tomcat 9.0 with custom path, credentials, and roles
 sudo ./tomcat_manager.sh -p /opt/tomcat -v 9.0 -u admin -w SecurePass123! -r manager,admin
 
-# Install without service or firewall configuration
+# Install without service or firewall configuration (password still required)
 sudo ./tomcat_manager.sh -v 9.0 -s -f
 ```
 
@@ -230,10 +235,13 @@ $cred = Get-Credential
 - `-Action` (required): `install` or `uninstall`
 - `-TomcatVersion` (required for install): Tomcat major version (`7`, `8.5`, `9`, `10.0`, `10.1`)
 - `-Username` (optional): Admin username (default: `tomcat`)
-- `-Password` (optional): Admin password (default: `s3cretP@ssw0rd!`)
+- `-Password` (required): Admin password (must be provided - no default)
 - `-Roles` (optional): Comma-separated roles (default: `manager-gui,admin-gui`)
 - `-StartMode` (optional): `service` (default) or `bat`
 - `-Credential` (optional): PSCredential object for authentication (if not provided, uses current user)
+
+> **Security Notice:** The `-Password` parameter is now required with no default value. 
+> You will be prompted to enter a password if not provided, or use `-Password` parameter directly.
 
 **What it does:**
 - Connects to each target server via PowerShell Remoting

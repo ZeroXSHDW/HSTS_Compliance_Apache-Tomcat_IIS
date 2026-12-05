@@ -166,7 +166,7 @@ HOSTNAME=$(hostname)
 INSTALL_PATH="/opt/tomcat"
 VERSION="9.0"
 USERNAME="tomcat"
-PASSWORD="s3cret"
+PASSWORD=""  # No default password - must be provided
 ROLES="manager,admin"
 INSTALL_SERVICE=true
 CONFIGURE_FIREWALL=true
@@ -179,7 +179,7 @@ show_usage() {
     echo "  -p, --path PATH            Installation path (default: /opt/tomcat)"
     echo "  -v, --version VERSION      Tomcat version (default: 9.0)"
     echo "  -u, --username USERNAME    Admin username (default: tomcat)"
-    echo "  -w, --password PASSWORD    Admin password (default: s3cret)"
+    echo "  -w, --password PASSWORD    Admin password (required, no default)"
     echo "  -r, --roles ROLES          Comma-separated roles (default: manager,admin)"
     echo "  -s, --no-service           Skip service installation"
     echo "  -f, --no-firewall          Skip firewall configuration"
@@ -229,6 +229,16 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# Security: Require non-empty password or prompt
+if [ -z "$PASSWORD" ]; then
+    read -s -p "Enter password for Tomcat user '$USERNAME': " PASSWORD
+    echo  # Newline after silent input
+    if [ -z "$PASSWORD" ]; then
+        write_log "ERROR: Password is required" "ERROR"
+        exit 1
+    fi
+fi
 
 # Function to write log messages
 write_log() {

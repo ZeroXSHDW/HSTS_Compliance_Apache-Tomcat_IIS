@@ -7,10 +7,21 @@ param(
     [string]$Action = $null,
     [string]$TomcatVersion = $null,
     [string]$Username = "tomcat",
-    [string]$Password = "s3cretP@ssw0rd!",
+    [string]$Password = "",
     [string]$Roles = "manager-gui,admin-gui",
     [string]$StartMode = "service"  # 'service' (default) or 'bat'
 )
+
+# Security: Require non-empty password or prompt
+if ($Password -eq "") {
+    $Password = Read-Host -AsSecureString "Enter password for Tomcat user '$Username'"
+    if ($Password -is [string]) {
+        # Already plain text from Read-Host, use directly
+    } else {
+        # SecureString input - convert to plain text for processing
+        $Password = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($Password))
+    }
+}
 
 # Fallback: support positional arguments for backward compatibility
 if (-not $Action -and $args.Count -ge 1) {
