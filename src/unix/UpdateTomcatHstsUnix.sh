@@ -51,10 +51,6 @@ MIN_MAX_AGE=31536000
 REQUIRE_SUBDOMAINS=true
 REQUIRE_PRELOAD=false
 
-# Global variables for tracking results
-RESULTS_JSON=""
-SUMMARY_ENTRIES=()
-
 # Global variables for compliance tracking (table output)
 COMPLIANCE_TABLE_ROWS=()
 COMPLIANT_COUNT=0
