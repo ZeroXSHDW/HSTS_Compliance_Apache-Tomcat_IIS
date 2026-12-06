@@ -1339,17 +1339,39 @@ confirm_configure() {
     local response
     read -p "HSTS configuration required for $CONFIG_PATH. Proceed? [y/N] " response
     
-    # Handle empty response (e.g., in automated/non-interactive environments): proceed
+    # Handle empty response (e.g., in automated/non-interactive environments): proceed with warning
     if [[ -z "$response" ]]; then
+        log_message "WARNING: No response provided - HSTS configuration will proceed without confirmation"
         return 0
     fi
     
     case "$response" in
         [yY][eE][sS]|[yY])
+            log_message "Confirmation received: proceeding with HSTS configuration"
             return 0
             ;;
-        *)
+        [nN][oO]|[nN])
+            log_message "Configuration aborted by user"
             return 1
+            ;;
+        *)
+            log_message "WARNING: Invalid response '$response' - please answer 'y' or 'n'"
+            # Reprompt on invalid input
+            read -p "HSTS configuration required for $CONFIG_PATH. Proceed? [y/N] " response
+            case "$response" in
+                [yY][eE][sS]|[yY])
+                    log_message "Confirmation received: proceeding with HSTS configuration"
+                    return 0
+                    ;;
+                [nN][oO]|[nN])
+                    log_message "Configuration aborted by user"
+                    return 1
+                    ;;
+                *)
+                    log_message "ERROR: No valid confirmation received - aborting HSTS configuration"
+                    return 1
+                    ;;
+            esac
             ;;
     esac
 }
