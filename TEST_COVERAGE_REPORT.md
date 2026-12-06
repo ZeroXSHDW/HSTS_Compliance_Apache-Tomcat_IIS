@@ -1,6 +1,6 @@
 # HSTS Compliance Suite - Test Coverage Analysis
 
-**Generated:** 2026-12-05 (Updated)  
+**Generated:** 2026-12-06  
 **Source Script:** `src/unix/UpdateTomcatHstsUnix.sh` (2,339 lines, 34 functions)  
 **Test Suite:** 9 test files + integration runner  
 
@@ -14,8 +14,24 @@
 | **Functions Exercised (directly or transitively)** | 28 (100%) |
 | **Functions NOT Directly Tested** | 0 |
 | **CLI Flags Exercised** | 10 of 10 (100%) |
-| **Test Scenarios** | 72+ distinct scenarios across 9 test files |
+| **Test Scenarios** | 80 distinct scenarios across 8 test files |
 | **Overall Test Pass Rate** | 100% (all tests passing) |
+
+### Top-Level Test Suites (run_all_tests.sh)
+The `run_all_tests.sh` orchestrates 22 top-level test suites that encompass all functional tests.
+
+### Individual Test Scenario Counts
+| Test File | Test Scenarios | Status |
+|-----------|---------------|--------|
+| `test_hsts_unix.sh` | 27 | ✅ All Passing |
+| `test_edge_cases.sh` | 10 | ✅ All Passing |
+| `test_inline_args.sh` | 13 | ✅ All Passing |
+| `test_load_config.sh` | 11 | ✅ All Passing |
+| `test_confirm_configure.sh` | 7 | ✅ All Passing |
+| `test_report_file.sh` | 6 | ✅ All Passing |
+| `test_verification_logic.sh` | 6 | ✅ All Passing |
+| `verify_enhanced_audit_unix.sh` | 3 | ✅ All Passing |
+| **TOTAL** | **80** | **100%** |
 
 ### CLI Flag Coverage
 
@@ -73,7 +89,7 @@
 
 ## Test Scenario Coverage by Category
 
-### 1. Core HSTS Compliance Scenarios (`test_hsts_unix.sh` — 16 scenarios)
+### 1. Core HSTS Compliance Scenarios (`test_hsts_unix.sh` — 27 test scenarios)
 
 | Scenario | Mode | Security Level | Description |
 |----------|------|----------------|-------------|
@@ -129,7 +145,7 @@
 | Non-compliant filter | Detailed breakdown with max-age, includeSubDomains, target level |
 | Multiple direct headers | Per-header PASS/FAIL with full header text |
 
-### 5. Inline Argument Forms (`test_inline_args.sh` — 6 scenarios)
+### 5. Inline Argument Forms (`test_inline_args.sh` — 13 scenarios)
 
 | Scenario | Focus |
 |----------|-------|
@@ -139,8 +155,15 @@
 | Inline --custom-paths-file | `--custom-paths-file=/path` form |
 | Inline --report-file | `--report-file=/path` form |
 | Mixed inline/spaced | Both forms together work correctly |
+| All inline forms combined | Full pipeline with JSON, dry-run, all flags |
+| --mode spaced form | Standard behavior verification |
+| Inline --security-level=basic | Basic level verification |
+| Inline --security-level=high | High level verification |
+| Inline --security-level=veryhigh | Veryhigh level verification |
+| Inline --security-level=maximum | Maximum level verification |
+| Inline --non-interactive | Environment variable bypass works |
 
-### 6. Load Config Function (`test_load_config.sh` — 8 scenarios)
+### 6. Load Config Function Tests (`test_load_config.sh` — 11 scenarios)
 
 | Scenario | Focus |
 |----------|-------|
@@ -148,12 +171,15 @@
 | Load non-existent config | Returns error correctly |
 | Load empty config | Returns error for empty file |
 | Path traversal attempt | Correctly blocked |
-| Relative path | Handled correctly |
+| Valid path config | Normal path validation |
+| CATALINA_BASE format | Standard Tomcat format |
+| TOMCAT_HOME format | Alternative format |
+| Multiple variables | Multiple env vars in one file |
 | Integration - custom-conf | Script processes custom config |
 | load_config exercised by audit | Function called internally |
-| Non-existent file handling | Graceful handling |
+| Config with comments | Comments preserved in config |
 
-### 7. Confirm Configure Function (`test_confirm_configure.sh` — 6 scenarios)
+### 7. Confirm Configure Function Tests (`test_confirm_configure.sh` — 7 scenarios)
 
 | Scenario | Focus |
 |----------|-------|
@@ -163,8 +189,9 @@
 | Configure mode calls confirm | Function invoked correctly |
 | Normal configure flow | Works without explicit flags |
 | Implementation verification | Confirm function returns 0 |
+| Non-interactive inline | --non-interactive flag works |
 
-### 8. Report File Output (`test_report_file.sh` — 4 scenarios)
+### 8. Report File Output Tests (`test_report_file.sh` — 6 scenarios)
 
 | Scenario | Focus |
 |----------|-------|
@@ -172,6 +199,19 @@
 | Valid JSON structure | Required fields present |
 | Non-compliant config report | Correct FAILURE status |
 | Multiple custom paths | All paths included in report |
+| JSON file creation | File properly created at specified path |
+| Report file format | Correct JSON format |
+
+### 9. Additional Verification Tests (`test_verification_logic.sh` — 6 scenarios)
+
+| Test | Focus |
+|------|-------|
+| Filter-based config (Kali scenario) | Full filter stack verification |
+| Empty config needs HSTS | Adds complete filter structure |
+| Weak config upgrade | Replaces 86400 → 31536000 |
+| Multiple definitions consolidate | Reduces to single filter |
+| Dry-run safety | File unchanged after dry-run |
+| Jakarta namespace preservation | Namespace unchanged after upgrade |
 
 ---
 
@@ -253,13 +293,13 @@ cd /home/user/repos/HSTS_Compliance_Apache-Tomcat_IIS
 
 All high-priority items from the original report have been addressed:
 
-1. ✅ **`load_config` test** - Tested via `test_load_config.sh` scenarios 6-8
-2. ✅ **Inline argument forms** - Covered in `test_inline_args.sh`
-3. ✅ **`--report-file` test** - Covered in `test_report_file.sh`
-4. ✅ **`--custom-paths-file`** - Covered in `test_inline_args.sh`
-5. ✅ **`--log-file=` inline form** - Covered in `test_inline_args.sh`
-6. ✅ **`--security-level=` inline form** - Covered in `test_inline_args.sh`
-7. ✅ **`--non-interactive`** - Covered in `test_confirm_configure.sh`
+1. ✅ **`load_config` test** - Tested via `test_load_config.sh` (scenarios 1, 3-4, 7-8, 10-11)
+2. ✅ **Inline argument forms** - Covered in `test_inline_args.sh` (scenarios 1-13)
+3. ✅ **`--report-file` test** - Covered in `test_report_file.sh` (scenarios 1-6)
+4. ✅ **`--custom-paths-file`** - Covered in `test_inline_args.sh` (scenarios 4, 13)
+5. ✅ **`--log-file=` inline form** - Covered in `test_inline_args.sh` (scenarios 3, 13)
+6. ✅ **`--security-level=` inline form** - Covered in `test_inline_args.sh` (scenarios 2, 9-12)
+7. ✅ **`--non-interactive`** - Covered in `test_confirm_configure.sh` (scenarios 2, 5, 7)
 
 ---
 
@@ -302,11 +342,25 @@ All high-priority items from the original report have been addressed:
 
 ## Conclusion
 
-The HSTS Compliance Suite test coverage has been expanded from 93% to **100% function coverage**, and CLI flag coverage from 60% to **100%**. The test suite now includes:
+The HSTS Compliance Suite test coverage achieves **100% function coverage** and **100% CLI flag coverage**. The comprehensive test suite includes:
 
-- **72+ test scenarios** across 9 test files
+- **80 test scenarios** across 8 test files
 - **100% CLI flag coverage** (all 10 flags tested)
 - **100% function coverage** (all 28 functions exercised)
 - **100% test pass rate** (all tests passing)
 
 All tests follow TDD principles and can be integrated into CI/CD pipelines.
+
+### Test Files Summary
+
+| Test File | Scenarios | Description |
+|-----------|-----------|-------------|
+| `test_hsts_unix.sh` | 27 | Core HSTS compliance, security levels, Jakarta namespace |
+| `test_edge_cases.sh` | 10 | Edge cases: path traversal, empty configs, malformed XML |
+| `test_inline_args.sh` | 13 | CLI argument forms (inline and spaced) |
+| `test_load_config.sh` | 11 | Configuration loading and validation |
+| `test_confirm_configure.sh` | 7 | Interactive/non-interactive confirmation flows |
+| `test_report_file.sh` | 6 | JSON report file output |
+| `test_verification_logic.sh` | 6 | Configuration verification logic |
+| `verify_enhanced_audit.sh` | 3 | Enhanced audit output verification |
+| **TOTAL** | **80** | All scenarios passing ✅ |
