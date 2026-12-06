@@ -275,27 +275,6 @@ function Print-Header {
     Write-Host "==========================="
 }
 
-# Function: Add row to compliance table
-function Add-TableRow {
-    param(
-        [string]$File,
-        [string]$Status,
-        [string]$Details
-    )
-    
-    $script:ComplianceTableRows += [PSCustomObject]@{
-        File    = $File
-        Status  = $Status
-        Details = $Details
-    }
-    
-    switch ($Status) {
-        "Compliant" { $script:CompliantCount++ }
-        "Non-Compliant" { $script:NonCompliantCount++ }
-        "Not Configured" { $script:NotConfiguredCount++ }
-    }
-}
-
 # Function: Print compliance table
 function Print-ComplianceTable {
     if ($script:ComplianceTableRows.Count -eq 0) {

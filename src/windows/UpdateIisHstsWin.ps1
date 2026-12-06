@@ -1264,7 +1264,7 @@ function Invoke-WebConfigPatch {
             }
             
             # Add to table
-            Add-TableRow -File $WebConfigPath -Status $status -Details $details
+            Add-HstsTableRow -File $WebConfigPath -Status $status -Details $details
             
             if (-not $Quiet) {
                 Write-AuditResults -IsCorrect $auditResult.IsCorrect -Details $auditResult.Details -WebConfigPath $WebConfigPath
@@ -1423,12 +1423,12 @@ try {
             Print-ComplianceTable
             
             # Simple overall status
-            $total = $script:CompliantCount + $script:NonCompliantCount + $script:NotConfiguredCount
-            if ($script:CompliantCount -eq $total -and $total -gt 0) {
-                Write-Host "Overall Status: Compliant ($($script:CompliantCount) Compliant)"
+            $total = $script:HstsCompliantCount + $script:HstsNonCompliantCount + $script:HstsNotConfiguredCount
+            if ($script:HstsCompliantCount -eq $total -and $total -gt 0) {
+                Write-Host "Overall Status: Compliant ($($script:HstsCompliantCount) Compliant)"
             }
             else {
-                Write-Host "Overall Status: Non-Compliant ($($script:CompliantCount) Compliant, $($script:NonCompliantCount) Non-Compliant, $($script:NotConfiguredCount) Not Configured)"
+                Write-Host "Overall Status: Non-Compliant ($($script:HstsCompliantCount) Compliant, $($script:HstsNonCompliantCount) Non-Compliant, $($script:HstsNotConfiguredCount) Not Configured)"
             }
             
             Write-Host "Audit completed. Log: $LogFile"

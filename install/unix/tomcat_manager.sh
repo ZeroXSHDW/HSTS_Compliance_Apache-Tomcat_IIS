@@ -499,14 +499,11 @@ configure_firewall() {
 # Function to validate username
 validate_username() {
     local username="$1"
-    echo "[DEBUG] Validating username: '$username'" >&2
     echo "$username" | grep -Eq '^[a-zA-Z0-9_\-\.]+$'
     local result=$?
     if [ $result -eq 0 ]; then
-        echo "[DEBUG] Username matches regex (via grep)" >&2
         return 0
     else
-        echo "[DEBUG] Username does NOT match regex (via grep)" >&2
         return 1
     fi
 }
