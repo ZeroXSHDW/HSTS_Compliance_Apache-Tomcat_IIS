@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <web-app version="4.0">
-    <filter>
+        <filter>
         <filter-name>HstsHeaderFilter</filter-name>
         <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
         <init-param>
             <param-name>hstsMaxAgeSeconds</param-name>
-            <param-value>86400</param-value>
+            <param-value>31536000</param-value>
+        </init-param>
+        <init-param>
+            <param-name>hstsIncludeSubDomains</param-name>
+            <param-value>true</param-value>
         </init-param>
     </filter>
     <filter-mapping>
         <filter-name>HstsHeaderFilter</filter-name>
-        <url-pattern>/*</filter-pattern>
+        <url-pattern>/*</url-pattern>
     </filter-mapping>
 </web-app>

@@ -219,7 +219,8 @@ validate_file_path() {
     local file_path="$1"
     
     # Check for null bytes - critical security validation
-    if [[ "$file_path" =~ $'\0' ]]; then
+    # Use printf | od instead of regex due to bash pattern matching quirks
+    if printf '%s' "$file_path" | od -An -tx1 | grep -q '00'; then
         log_error "Invalid path: contains null byte - potential path truncation attack"
         return 1
     fi
