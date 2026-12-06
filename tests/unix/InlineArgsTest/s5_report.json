@@ -1,1 +1,1 @@
-{"hostname":"laptopone","os":"Linux 6.1.0-47-amd64","timestamp":"2026-12-06 16:40:58","mode":"audit","security_level":"high","total_processed":1,"success_count":0,"failure_count":1,"overall_status":"FAILURE","success_paths":[],"failed_paths":["/tmp/hsts_test/conf/web.xml"]}
+{"hostname":"laptopone","os":"Linux 6.1.0-47-amd64","timestamp":"2026-12-06 23:31:57","mode":"audit","security_level":"high","total_processed":1,"success_count":0,"failure_count":1,"overall_status":"FAILURE","success_paths":[],"failed_paths":["/tmp/hsts_test/conf/web.xml"]}
