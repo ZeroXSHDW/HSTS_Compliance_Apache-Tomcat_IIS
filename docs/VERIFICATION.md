@@ -94,18 +94,19 @@
 ## ✅ Documentation - All Complete and Accurate
 
 ### Main Documentation
-- ✅ **README.md** - Comprehensive (1771+ lines)
+- ✅ **README.md** - Comprehensive (500+ lines)
   - Clearly states primary purpose: HSTS security configuration
   - Installation scripts documented as supporting tools
   - Complete usage examples
   - All features documented
-
-- ✅ **INSTALLATION.md** - Complete installation guide
+  - Installation guide integrated from docs/INSTALLATION.md
+  
+- ✅ **docs/INSTALLATION.md** - Detailed installation guide (referenced from README)
   - Tomcat installation (Windows and Unix/Linux)
   - IIS installation (Windows)
   - PowerShell Remoting setup
   - Troubleshooting guides
-
+  
 - ✅ **CONTRIBUTING.md** - Contribution guidelines
 - ✅ **LICENSE** - MIT License
 
@@ -186,39 +187,46 @@
 
 ```
 HSTS_Compliance_Apache-Tomcat_IIS/
-├── README.md                    ✅ Complete (1771+ lines, clearly states HSTS focus)
-├── INSTALLATION.md              ✅ Complete
-├── CONTRIBUTING.md              ✅ Complete
-├── LICENSE                      ✅ MIT License
-├── .gitignore                   ✅ Proper patterns
-├── assets/images/banner.jpg    ✅ Present
-├── src/                         ✅ PRIMARY: HSTS configuration scripts
-│   ├── unix/bash/
-│   │   └── UpdateTomcatHstsUnix.sh  ✅ Complete
-│   └── windows/powershell/
-│       ├── UpdateTomcatHstsWin.ps1           ✅ Complete
-│       ├── Remote_UpdateTomcatHstsWin.ps1     ✅ Complete
-│       ├── UpdateIisHstsWin.ps1               ✅ Complete
-│       └── Remote_UpdateIisHstsWin.ps1       ✅ Complete
-├── install/                     ✅ Supporting installation scripts
-│   ├── README.md               ✅ Complete (includes remote scripts)
+├── README.md                           ✅ Complete (500+ lines, consolidated)
+├── CONTRIBUTING.md                     ✅ Complete
+├── LICENSE                             ✅ MIT License
+├── VERSION                             ✅ Present
+├── .gitignore                            ✅ Proper patterns
+├── docs/
+│   ├── INSTALLATION.md                 ✅ Detailed installation guide
+│   ├── PLATFORM_SUPPORT.md             ✅ Platform compatibility matrix
+│   ├── TESTING.md                      ✅ Testing guide
+│   └── VERIFICATION.md                 ✅ This verification report
+├── src/                                  ✅ PRIMARY: HSTS configuration scripts
+│   ├── unix/
+│   │   └── UpdateTomcatHstsUnix.sh      ✅ Unix/Linux Tomcat HSTS
+│   └── windows/
+│       ├── UpdateTomcatHstsWin.ps1       ✅ Windows Tomcat HSTS
+│       ├── Remote_UpdateTomcatHstsWin.ps1 ✅ Remote Tomcat HSTS
+│       ├── UpdateIisHstsWin.ps1          ✅ Windows IIS HSTS
+│       └── Remote_UpdateIisHstsWin.ps1   ✅ Remote IIS HSTS
+├── install/                              ✅ Supporting installation scripts
+│   ├── README.md                       ✅ Complete (includes remote scripts)
 │   ├── windows/
-│   │   ├── TomcatManager.ps1   ✅ Complete
-│   │   ├── Remote_TomcatManager.ps1  ✅ Complete (full implementation)
-│   │   ├── IisManager.ps1      ✅ Complete
-│   │   └── Remote_IisManager.ps1     ✅ Complete
+│   │   ├── TomcatManager.ps1           ✅ Local Tomcat installer
+│   │   ├── Remote_TomcatManager.ps1    ✅ Remote Tomcat installer
+│   │   ├── IisManager.ps1              ✅ Local IIS installer
+│   │   └── Remote_IisManager.ps1       ✅ Remote IIS installer
 │   └── unix/
-│       └── tomcat_manager.sh   ✅ Complete
-├── tests/                       ✅ Test scripts
-│   ├── README.md               ✅ Complete
-│   └── 
-│       ├── windows/test_hsts_win.ps1  ✅ Complete
-│       └── unix/test_hsts_unix.sh     ✅ Complete
-└── examples/                    ✅ Example files
-    ├── README.md               ✅ Complete
-    ├── test_web.xml            ✅ Present
-    ├── test_web.config         ✅ Present
-    └── web.xml                 ✅ Present
+│       └── tomcat_manager.sh           ✅ Unix Tomcat installer
+├── tests/                               ✅ Test scripts
+│   ├── README.md                       ✅ Complete
+│   ├── unix/test_hsts_unix.sh          ✅ Unix tests
+│   ├── windows/test_hsts_win.ps1       ✅ Windows tests
+│   ├── run_all_tests.sh                ✅ Unix test runner
+│   └── Run-AllTests.ps1                ✅ Windows test runner
+├── examples/                            ✅ Example files
+│   ├── README.md                       ✅ Complete
+│   ├── test_web.xml                    ✅ Tomcat web.xml example
+│   └── test_web.config                 ✅ IIS web.config example
+└── scripts/                             ✅ Shared library functions
+    ├── hsts_common.sh                  ✅ Unix common functions
+    └── hsts_iis_common.ps1             ✅ Windows common functions
 ```
 
 ---
