@@ -27,6 +27,9 @@
 #   1 - Failure (audit: incorrectly configured, configure: patch failed)
 #   2 - Error occurred during execution
 
+# Source shared library for common HSTS functions
+source ./scripts/hsts_common.sh
+
 set -euo pipefail
 
 # Default values

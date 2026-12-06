@@ -3,6 +3,9 @@
 # For Windows Server environments only
 # Note: Requires admin rights on remote servers for configure mode
 
+# Source shared PowerShell library for common HSTS functions
+. ./scripts/hsts_iis_common.ps1
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
