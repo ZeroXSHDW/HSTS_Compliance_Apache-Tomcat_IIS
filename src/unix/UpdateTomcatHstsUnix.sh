@@ -1324,9 +1324,28 @@ json_escape() {
 
 # Function: Prompt for confirmation
 confirm_configure() {
-    # Non-interactive: Always proceed.
-    # The --dry-run option is the mechanism for safety checks.
-    return 0
+    # If non-interactive or dry-run, always proceed (backward compatibility)
+    if [[ "${NON_INTERACTIVE:-}" == "true" ]] || [[ "$DRY_RUN" == "true" ]]; then
+        return 0
+    fi
+    
+    # Prompt user for confirmation
+    local response
+    read -p "HSTS configuration required for $CONFIG_PATH. Proceed? [y/N] " response
+    
+    # Handle empty response (e.g., in automated/non-interactive environments): proceed
+    if [[ -z "$response" ]]; then
+        return 0
+    fi
+    
+    case "$response" in
+        [yY][eE][sS]|[yY])
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
 }
 
 # Function: Load custom paths from file
