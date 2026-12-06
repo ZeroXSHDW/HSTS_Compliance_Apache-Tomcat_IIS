@@ -218,6 +218,12 @@ validate_xml() {
 validate_file_path() {
     local file_path="$1"
     
+    # Check for null bytes - critical security validation
+    if [[ "$file_path" =~ $'\0' ]]; then
+        log_error "Invalid path: contains null byte - potential path truncation attack"
+        return 1
+    fi
+    
     # Check for empty path
     if [[ -z "$file_path" ]]; then
         log_error "Invalid path: empty path provided"
