@@ -27,8 +27,8 @@
 # ============================================================================
 
 # Global variables (can be overridden by caller)
-:HSTS_LOG_FILE="${HSTS_LOG_FILE:-}"
-:HSTS_QUIET_MODE="${HSTS_QUIET_MODE:-false}"
+HSTS_LOG_FILE="${HSTS_LOG_FILE:-}"
+HSTS_QUIET_MODE="${HSTS_QUIET_MODE:-false}"
 
 # Log message to console and optionally to file
 # Usage: log_message "message" [force]
@@ -64,9 +64,9 @@ log_error() {
 validate_file_path() {
     local file_path="$1"
     
-    # Check for null bytes - critical security validation
-    if [[ "$file_path" =~ $'\0' ]]; then
-        log_error "Invalid path: contains null byte - potential path truncation attack"
+    # Check for empty path
+    if [[ -z "$file_path" ]]; then
+        log_error "Invalid path: empty path provided"
         return 1
     fi
     

@@ -78,6 +78,29 @@ EOF
 
 write_log "Starting inline argument form tests..."
 
+# Create /tmp/hsts_test/conf for testing inline argument forms
+mkdir -p /tmp/hsts_test/conf
+touch /tmp/hsts_test/conf/server.xml
+
+# Create a basic web.xml for testing
+cat > /tmp/hsts_test/conf/web.xml << 'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<web-app version="4.0">
+    <filter>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <filter-class>org.apache.catalina.filters.HttpHeaderSecurityFilter</filter-class>
+        <init-param>
+            <param-name>hstsMaxAgeSeconds</param-name>
+            <param-value>86400</param-value>
+        </init-param>
+    </filter>
+    <filter-mapping>
+        <filter-name>HstsHeaderFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+    </filter-mapping>
+</web-app>
+EOF
+
 # ---------------------------------------------------------------------------
 # Scenario 1: Inline --custom-conf form
 # ---------------------------------------------------------------------------
