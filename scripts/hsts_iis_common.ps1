@@ -21,6 +21,55 @@
 # MAXIMUM:  max-age=63072000; includeSubDomains; preload (2-year cache)
 
 # ============================================================================
+# LOGGING UTILITIES
+# ============================================================================
+
+# Global variables for logging (can be overridden by caller)
+$HstsLogFile = ""
+$HstsQuiet = $false
+
+# Log message to console and optionally to file
+function Write-LogMessage {
+    param(
+        [string]$Message,
+        [string]$Color = "White",
+        [switch]$NoNewline = $false
+    )
+    
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $logEntry = "[$timestamp] $Message"
+    
+    # Always log to file if configured (for audit trails)
+    if ($HstsLogFile) {
+        try {
+            Add-Content -Path $HstsLogFile -Value $logEntry -ErrorAction SilentlyContinue
+        }
+        catch {
+            # Silently fail if log file cannot be written
+        }
+    }
+    
+    # Print to console only if not in quiet mode
+    if (-not $HstsQuiet) {
+        if ($NoNewline) {
+            Write-Host $Message -ForegroundColor $Color -NoNewline
+        }
+        else {
+            Write-Host $Message -ForegroundColor $Color
+        }
+    }
+}
+
+# Log error message
+function Write-LogError {
+    param(
+        [string]$Message
+    )
+    
+    Write-LogMessage "ERROR: $Message" -Color Red
+}
+
+# ============================================================================
 # SECURITY LEVEL HELPER FUNCTIONS
 # ============================================================================
 

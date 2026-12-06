@@ -6,6 +6,21 @@
 # Source shared PowerShell library for common HSTS functions
 . ./scripts/hsts_iis_common.ps1
 
+# Initialize variables from shared library parameters
+# The shared library sets $HstsSecurityLevel, $MinMaxAge, $RequireSubDomains, $RequirePreload
+# and $RecommendedHsts via the imported functions
+
+# Initialize log file using shared library logging setup
+if ($HstsLogFile -eq "") {
+    if ($env:TEMP) {
+        $HstsLogFile = Join-Path $env:TEMP "IisHsts_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
+    }
+    else {
+        $HstsLogFile = "/tmp/IisHsts_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
+    }
+}
+Write-LogMessage "Log file initialized: $HstsLogFile" -NoNewline
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
@@ -20,9 +35,6 @@ param(
     
     [Parameter(Mandatory = $false)]
     [string]$CustomPathsFile = $null,
-    
-    [Parameter(Mandatory = $false)]
-    [string]$LogFile = $null,
     
     [Parameter(Mandatory = $false)]
     [switch]$DryRun = $false,
@@ -48,20 +60,8 @@ param(
     [switch]$Quiet = $false
 )
 
-# Check admin rights - required for configure mode, optional for audit
-$isAdmin = $false
-try {
-    if ($IsWindows -or (-not $IsMacOS -and -not $IsLinux)) {
-        $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-    }
-    else {
-        # On Unix/macOS, check if running as root
-        $isAdmin = (id -u) -eq 0
-    }
-}
-catch {
-    $isAdmin = $false
-}
+# Check admin rights using shared library function
+$isAdmin = Test-AdminRights
 if ($Mode -eq "configure" -and -not $isAdmin -and -not $DryRun -and -not $Force) {
     Write-Error "Configure mode requires administrator privileges. Run PowerShell as Administrator, use -DryRun to preview changes, or use -Force to override."
     exit 1
@@ -76,250 +76,7 @@ $Hostname = $env:COMPUTERNAME
 if ($IsMacOS -or $IsLinux) { $Hostname = hostname }
 if (-not $Hostname) { $Hostname = "localhost" }
 
-# Security Level Definitions
-$MinMaxAge = 31536000
-$RequireSubDomains = $true
-$RequirePreload = $false
-
-switch ($SecurityLevel.ToLower()) {
-    "1" {
-        $SecurityLevel = "basic"
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $false
-        $RequirePreload = $false
-    }
-    "basic" {
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $false
-        $RequirePreload = $false
-    }
-    "2" {
-        $SecurityLevel = "high"
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $false
-    }
-    "high" {
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $false
-    }
-    "3" {
-        $SecurityLevel = "veryhigh"
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
-    "veryhigh" {
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
-    "4" {
-        $SecurityLevel = "maximum"
-        $MinMaxAge = 63072000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
-    "maximum" {
-        $MinMaxAge = 63072000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
-}
-
-$RecommendedHsts = "max-age=$MinMaxAge"
-if ($RequireSubDomains) { $RecommendedHsts += "; includeSubDomains" }
-if ($RequirePreload) { $RecommendedHsts += "; preload" }
-
-# Global variables for compliance tracking (table output)
-$script:ComplianceTableRows = @()
-$script:CompliantCount = 0
-$script:NonCompliantCount = 0
-$script:NotConfiguredCount = 0
-
-# Initialize log file
-if ($LogFile -eq "" -or $null -eq $LogFile) {
-    if ($env:TEMP) {
-        $LogFile = Join-Path $env:TEMP "IisHsts_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
-    }
-    else {
-        $LogFile = "/tmp/IisHsts_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
-    }
-}
-try {
-    $null = New-Item -Path $LogFile -ItemType File -Force -ErrorAction Stop
-}
-catch {
-    Write-Host "WARNING: Cannot create log file: $LogFile"
-    # Fallback to current directory
-    try {
-        $LogFile = "./IisHsts_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
-        $null = New-Item -Path $LogFile -ItemType File -Force -ErrorAction Stop
-        Write-Host "Logging to: $LogFile"
-    }
-    catch {
-        Write-Host "WARNING: Still cannot create log file. Console only."
-        $LogFile = $null
-    }
-}
-
-# Function: Log message (always logs to file, console optionally in non-quiet mode)
-function Write-LogMessage {
-    param(
-        [string]$Message,
-        [string]$Color = "White",
-        [switch]$NoNewline = $false
-    )
-    
-    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    $logEntry = "[$timestamp] $Message"
-    
-    # Always log to file if configured (for audit trails)
-    if ($LogFile) {
-        try {
-            Add-Content -Path $LogFile -Value $logEntry -ErrorAction SilentlyContinue
-        }
-        catch {
-            # Silently fail if log file cannot be written
-        }
-    }
-    
-    # Print to console only if not in quiet mode
-    if (-not $Quiet) {
-        if ($NoNewline) {
-            Write-Host $Message -ForegroundColor $Color -NoNewline
-        }
-        else {
-            Write-Host $Message -ForegroundColor $Color
-        }
-    }
-}
-
-# Function: Log error message
-function Write-LogError {
-    param(
-        [string]$Message
-    )
-    
-    Write-LogMessage "ERROR: $Message" -Color Red
-}
-
-# Function: Write compliance status with color
-function Write-ComplianceStatus {
-    param(
-        [string]$FilePath,
-        [string]$Status,
-        [string]$Details = ""
-    )
-    
-    $fileName = Split-Path $FilePath -Leaf
-    
-    switch ($Status) {
-        "COMPLIANT" {
-            Write-Host "  " -NoNewline
-            Write-Host "[PASS]" -ForegroundColor Green -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [COMPLIANT]" -ForegroundColor Green -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray }
-            else { Write-Host "" }
-        }
-        "NOT_CONFIGURED" {
-            Write-Host "  " -NoNewline
-            Write-Host "[FAIL]" -ForegroundColor Red -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [NOT CONFIGURED]" -ForegroundColor Red -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray }
-            else { Write-Host "" }
-        }
-        "WEAK" {
-            Write-Host "  " -NoNewline
-            Write-Host "[WARN]" -ForegroundColor Yellow -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [WEAK]" -ForegroundColor Yellow -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray }
-            else { Write-Host "" }
-        }
-        "NON_COMPLIANT" {
-            Write-Host "  " -NoNewline
-            Write-Host "[FAIL]" -ForegroundColor Red -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [NON-COMPLIANT]" -ForegroundColor Red -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray }
-            else { Write-Host "" }
-        }
-        "SUCCESS" {
-            Write-Host "  " -NoNewline
-            Write-Host "[PASS]" -ForegroundColor Green -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [CONFIGURED]" -ForegroundColor Green -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray }
-            else { Write-Host "" }
-        }
-    }
-}
-
-# Function: Print header for output
-function Print-Header {
-    param([string]$IisVersion = "", [string]$ConfigPath = "")
-    
-    $hostnameLength = $Hostname.Length
-    $padding = [Math]::Max(0, 80 - $hostnameLength)
-    $leftPad = [Math]::Floor($padding / 2)
-    $rightPad = $padding - $leftPad
-    $headerLine = ('#' * $leftPad) + $Hostname + ('#' * $rightPad)
-    
-    Write-Host "Checking IIS HSTS Configuration..."
-    Write-Host $headerLine
-    Write-Host "Execution Time: $Timestamp"
-    Write-Host "HOSTNAME: $Hostname"
-    if ($IisVersion) { Write-Host "IIS Version: $IisVersion" }
-    if ($ConfigPath) { Write-Host "Config Path: $ConfigPath" }
-    Write-Host "==========================="
-}
-
-# Function: Add row to compliance table
-function Add-TableRow {
-    param([string]$File, [string]$Status, [string]$Details)
-    
-    $script:ComplianceTableRows += [PSCustomObject]@{
-        File    = $File
-        Status  = $Status
-        Details = $Details
-    }
-    
-    switch ($Status) {
-        "Compliant" { $script:CompliantCount++ }
-        "Non-Compliant" { $script:NonCompliantCount++ }
-        "Not Configured" { $script:NotConfiguredCount++ }
-    }
-}
-
-# Function: Print compliance table
-function Print-ComplianceTable {
-    if ($script:ComplianceTableRows.Count -eq 0) { return }
-    
-    Write-Host ""
-    Write-Host "HSTS Compliance Results:"
-    Write-Host ("{0,-40} | {1,-15} | {2}" -f "File", "Status", "Details")
-    Write-Host ("{0,-40}-+-{1,-15}-+-{2}" -f ('-' * 40), ('-' * 15), ('-' * 40))
-    
-    foreach ($row in $script:ComplianceTableRows) {
-        $fileName = Split-Path $row.File -Leaf
-        if ($fileName.Length -gt 40) { $fileName = $fileName.Substring(0, 37) + "..." }
-        $status = $row.Status
-        if ($status.Length -gt 15) { $status = $status.Substring(0, 12) + "..." }
-        $details = $row.Details
-        if ($details.Length -gt 40) { $details = $details.Substring(0, 37) + "..." }
-        
-        Write-Host ("{0,-40} | {1,-15} | {2}" -f $fileName, $status, $details)
-    }
-    
-    Write-Host ""
-    Write-Host "==========================="
-}
-
-# Print header based on mode
+# Print header based on mode - use shared library's compliance table utilities
 if ($Mode -eq "audit" -and -not $Quiet) {
     # Will print clean header after detecting IIS
 }
