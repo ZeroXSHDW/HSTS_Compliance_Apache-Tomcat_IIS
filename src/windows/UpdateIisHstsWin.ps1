@@ -487,46 +487,6 @@ function Find-IisWebConfigFiles {
     return $webConfigFiles
 }
 
-# Function: Validate XML file
-# Parameters: xml_file_path
-# Returns: Boolean indicating if valid
-function Test-ValidXml {
-    param(
-        [string]$XmlFilePath
-    )
-    
-    try {
-        $xmlContent = Get-Content -Path $XmlFilePath -Raw -ErrorAction Stop
-        [xml]$null = $xmlContent
-        return $true
-    }
-    catch {
-        return $false
-    }
-}
-
-# Function: Validate file path
-# Parameters: file_path
-# Returns: Boolean indicating if valid
-function Test-ValidFilePath {
-    param(
-        [string]$FilePath
-    )
-    
-    # Check for path traversal attempts
-    if ($FilePath -match '\.\.') {
-        Write-LogError "Invalid path: contains '..' (path traversal attempt)"
-        return $false
-    }
-    
-    # Check for null bytes
-    if ($FilePath -match '\0') {
-        Write-LogError "Invalid path: contains null byte"
-        return $false
-    }
-    
-    return $true
-}
 
 # Function: Load and parse IIS web.config file
 # Parameters: config_path

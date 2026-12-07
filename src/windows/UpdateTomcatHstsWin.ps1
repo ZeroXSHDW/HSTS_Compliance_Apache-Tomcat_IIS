@@ -859,20 +859,6 @@ function Find-WebXmlFiles {
     return $webXmlFiles
 }
 
-# Function: Validate XML file
-function Test-ValidXml {
-    param(
-        [string]$XmlFilePath
-    )
-    try {
-        $xmlContent = Get-Content -Path $XmlFilePath -Raw -ErrorAction Stop
-        [xml]$null = $xmlContent
-        return $true
-    }
-    catch {
-        return $false
-    }
-}
 
 # Function: Load web.xml file
 function Import-WebXml {

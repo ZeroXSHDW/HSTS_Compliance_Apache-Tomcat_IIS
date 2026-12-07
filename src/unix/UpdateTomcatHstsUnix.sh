@@ -27,8 +27,11 @@
 #   1 - Failure (audit: incorrectly configured, configure: patch failed)
 #   2 - Error occurred during execution
 
+# Get script directory for sourcing library (works when script is called from any directory)
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # Source shared library for common HSTS functions
-source ./scripts/hsts_common.sh
+source "$SCRIPT_DIR/../../scripts/hsts_common.sh"
 
 set -euo pipefail
 
@@ -55,7 +58,12 @@ REQUIRE_SUBDOMAINS=true
 REQUIRE_PRELOAD=false
 
 # Global variables for compliance tracking (table output)
+# Note: COMPLIANCE_TABLE_ROWS, HSTS_COMPLIANT_COUNT, etc. are provided by shared library
+# We also maintain local aliases for backward compatibility with audit_hsts_headers()
 COMPLIANCE_TABLE_ROWS=()
+HSTS_COMPLIANT_COUNT=0
+HSTS_NON_COMPLIANT_COUNT=0
+HSTS_NOT_CONFIGURED_COUNT=0
 COMPLIANT_COUNT=0
 NON_COMPLIANT_COUNT=0
 NOT_CONFIGURED_COUNT=0
@@ -111,175 +119,9 @@ usage() {
     exit 2
 }
 
-# Function: Log message to console and optionally to file
-log_message() {
-    local message="$1"
-    local force="${2:-false}"
-    local timestamp=$(date '+%Y-%m-%d %H:%M:%S')
-    local log_entry="[$timestamp] $message"
-    
-    # Only print to console if not in quiet mode OR force is true
-    if [[ "$QUIET_MODE" != "true" ]] || [[ "$force" == "true" ]]; then
-        echo "$log_entry" >&2
-    fi
-    
-    # Always log to file if configured
-    if [[ -n "$LOG_FILE" ]]; then
-        echo "$log_entry" >> "$LOG_FILE" 2>/dev/null || true
-    fi
-}
-
-# Function: Log error message
-log_error() {
-    log_message "ERROR: $1" true >&2
-}
-
-# Function: Print header for output
-print_header() {
-    local hostname_line=$(printf '#%.0s' {1..80})
-    hostname_line="${hostname_line:0:$((40 - ${#HOSTNAME}/2))}$HOSTNAME${hostname_line:0:$((40 - (${#HOSTNAME}+1)/2))}"
-    
-    echo "Checking Tomcat HSTS Configuration..."
-    echo "$hostname_line"
-    echo "Execution Time: $TIMESTAMP"
-    echo "HOSTNAME: $HOSTNAME"
-    echo "==========================="
-}
-
-# Function: Add row to compliance table
-add_table_row() {
-    local file="$1"
-    local status="$2"
-    local details="$3"
-    
-    COMPLIANCE_TABLE_ROWS+=("$file|$status|$details")
-    
-    case "$status" in
-        "Compliant")
-            COMPLIANT_COUNT=$((COMPLIANT_COUNT + 1))
-            ;;
-        "Non-Compliant")
-            NON_COMPLIANT_COUNT=$((NON_COMPLIANT_COUNT + 1))
-            ;;
-        "Not Configured")
-            NOT_CONFIGURED_COUNT=$((NOT_CONFIGURED_COUNT + 1))
-            ;;
-    esac
-}
-
-# Function: Print compliance table
-print_compliance_table() {
-    if [[ ${#COMPLIANCE_TABLE_ROWS[@]} -eq 0 ]]; then
-        return
-    fi
-    
-    echo ""
-    echo "HSTS Compliance Results:"
-    printf "%-40s | %-15s | %s\n" "File" "Status" "Details"
-    echo "-----------------------------------------+-----------------+-----------------------------------------"
-    
-    for row in "${COMPLIANCE_TABLE_ROWS[@]}"; do
-        IFS='|' read -r file status details <<< "$row"
-        local file_basename=$(basename "$file")
-        printf "%-40s | %-15s | %s\n" "${file_basename:0:40}" "${status:0:15}" "${details:0:40}"
-    done
-    
-    echo ""
-    echo "==========================="
-}
-
-# Function: Validate XML file
-# Parameters: xml_file
-# Returns: 0 if valid, 1 if invalid
-validate_xml() {
-    local xml_file="$1"
-    
-    # Check if xmllint is available
-    if command -v xmllint >/dev/null 2>&1; then
-        if xmllint --noout "$xml_file" >/dev/null 2>&1; then
-            return 0
-        else
-            log_error "XML validation failed: $xml_file"
-            return 1
-        fi
-    fi
-    
-    # Fallback: basic XML structure check
-    if ! grep -q "<?xml" "$xml_file" 2>/dev/null; then
-        return 1
-    fi
-    
-    return 0
-}
-
-# Function: Validate file path
-# Parameters: file_path
-# Returns: 0 if valid, 1 if invalid
-validate_file_path() {
-    local file_path="$1"
-    
-    # Check for null bytes - critical security validation
-    # Use printf | od instead of regex due to bash pattern matching quirks
-    if printf '%s' "$file_path" | od -An -tx1 | grep -q '00'; then
-        log_error "Invalid path: contains null byte - potential path truncation attack"
-        return 1
-    fi
-    
-    # Check for empty path
-    if [[ -z "$file_path" ]]; then
-        log_error "Invalid path: empty path provided"
-        return 1
-    fi
-    
-    # Check for path traversal attempts
-    if [[ "$file_path" =~ \.\. ]]; then
-        log_error "Invalid path: contains '..' (path traversal attempt)"
-        return 1
-    fi
-    
-    # Warn if path is not absolute (recommended for security, but allow relative paths)
-    if [[ ! "$file_path" =~ ^/ ]]; then
-        log_message "WARNING: Using relative path. Absolute paths are recommended for security: $file_path"
-    fi
-    
-    # Check if it's a symlink (warn but allow)
-    if [[ -L "$file_path" ]]; then
-        local real_path=$(readlink -f "$file_path" 2>/dev/null || echo "$file_path")
-        log_message "WARNING: Configuration path is a symlink, resolved to: $real_path"
-    fi
-    
-    return 0
-}
-
-# Function: Load configuration file content
-# Parameters: config_path
-# Returns: File content as string
-load_config() {
-    local config_path="$1"
-    
-    # Validate path first
-    if ! validate_file_path "$config_path"; then
-        return 1
-    fi
-    
-    if [[ ! -f "$config_path" ]]; then
-        log_error "Configuration file not found: $config_path"
-        return 1
-    fi
-    
-    if [[ ! -r "$config_path" ]]; then
-        log_error "Permission denied: Cannot read configuration file: $config_path"
-        return 1
-    fi
-    
-    # Check if file is empty
-    if [[ ! -s "$config_path" ]]; then
-        log_error "Configuration file is empty: $config_path"
-        return 1
-    fi
-    
-    cat "$config_path"
-}
+# Note: log_message, log_error, print_header, add_table_row, print_compliance_table,
+# validate_xml, validate_file_path, load_config, is_compliant_header, backup_config
+# are provided by the shared library loaded at the top of this script.
 
 # Function: Find all HSTS header definitions in configuration
 # Parameters: config_content
@@ -358,61 +200,6 @@ find_all_hsts_headers() {
     fi
 }
 
-# Function: Check if HSTS header value is compliant
-# Parameters: header_value
-# Returns: 0 if compliant, 1 if not
-# Compliance per OWASP HSTS Cheat Sheet:
-# - Required: max-age=31536000 (1 year)
-# - Required: includeSubDomains
-# - Optional: preload (allowed but not required)
-is_compliant_header() {
-    local header_value="$1"
-    
-    # Guard against empty or whitespace-only values
-    if [[ -z "$header_value" ]] || [[ "$header_value" =~ ^[[:space:]]*$ ]]; then
-        return 1  # Empty header is non-compliant
-    fi
-    
-    # Check for max-age directive
-    # Robust extraction: handles max-age=NNN, max-age = NNN, max-age NNN, max-age= NNN, etc.
-    # Extract the numeric value after max-age=, handling various formats
-    local max_age=""
-    if echo "$header_value" | grep -qiE "max-age=[[:space:]]*[0-9]+"; then
-        max_age=$(echo "$header_value" | grep -oiE "max-age[[:space:]]*=[[:space:]]*[0-9]+" | head -1 | sed 's/max-age[[:space:]]*=[[:space:]]*//i' | tr -d '[:space:]')
-    elif echo "$header_value" | grep -qiE "max-age[[:space:]]+[0-9]+"; then
-        max_age=$(echo "$header_value" | grep -oiE "max-age[[:space:]]+[0-9]+" | head -1 | sed 's/max-age[[:space:]]*//i' | tr -d '[:space:]')
-    fi
-    
-    if [[ -z "$max_age" ]]; then
-        return 1  # Missing max-age is non-compliant
-    fi
-    
-    # Check that max_age is a valid number before comparison
-    if ! [[ "$max_age" =~ ^[0-9]+$ ]]; then
-        return 1  # Invalid max-age value
-    fi
-    
-    # Check for max-age against target level
-    if [[ "$max_age" -lt "$MIN_MAX_AGE" ]]; then
-        return 1  # max-age too short for selected level
-    fi
-    
-    # Check for includeSubDomains if required for selected level
-    if [[ "$REQUIRE_SUBDOMAINS" == "true" ]]; then
-        if ! echo "$header_value" | grep -qi "includeSubDomains"; then
-            return 1
-        fi
-    fi
-    
-    # Check for preload if required for selected level
-    if [[ "$REQUIRE_PRELOAD" == "true" ]]; then
-        if ! echo "$header_value" | grep -qi "preload"; then
-            return 1
-        fi
-    fi
-    
-    return 0
-}
 
 # Function: Audit HSTS header configuration
 # Parameters: config_content
@@ -1005,33 +792,6 @@ pre_flight_checks() {
     return 0
 }
 
-# Function: Create backup of configuration file
-# Parameters: config_path
-# Returns: Path to backup file
-backup_config() {
-    local config_path="$1"
-    local backup_path="${config_path}.backup.$(date +%Y%m%d_%H%M%S)"
-    
-    if [[ ! -f "$config_path" ]]; then
-        log_error "Configuration file not found: $config_path"
-        return 1
-    fi
-    
-    if [[ ! -w "$(dirname "$config_path")" ]]; then
-        log_error "Permission denied: Cannot write backup to directory: $(dirname "$config_path")"
-        return 1
-    fi
-    
-    cp "$config_path" "$backup_path" || {
-        log_error "Failed to create backup: $backup_path"
-        return 1
-    }
-    
-    log_message "Backup created: $backup_path"
-    # Set global backup path
-    BACKUP_PATH="$backup_path"
-    return 0
-}
 
 # Function: Configure HSTS headers
 # Parameters: config_content, config_path

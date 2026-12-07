@@ -54,6 +54,20 @@ log_error() {
     log_message "ERROR: $1" true >&2
 }
 
+# Print header for output
+# Uses HOSTNAME variable set by caller
+print_header() {
+    local hostname_line
+    hostname_line=$(printf '#%.0s' {1..80})
+    hostname_line="${hostname_line:0:$((40 - ${#HOSTNAME}/2))}$HOSTNAME${hostname_line:0:$((40 - (${#HOSTNAME}+1)/2))}"
+    
+    echo "Checking Tomcat HSTS Configuration..."
+    echo "$hostname_line"
+    echo "Execution Time: $TIMESTAMP"
+    echo "HOSTNAME: $HOSTNAME"
+    echo "==========================="
+}
+
 # ============================================================================
 # SECURITY VALIDATION
 # ============================================================================
@@ -288,19 +302,23 @@ is_compliant_header() {
     fi
     
     # Check for max-age against target level
-    if [[ "$max_age" -lt "$HSTS_MIN_MAX_AGE" ]]; then
+    # Support both HSTS_ prefixed (library) and non-prefixed (script) variable names
+    local min_max_age="${HSTS_MIN_MAX_AGE:-$MIN_MAX_AGE}"
+    if [[ "$max_age" -lt "$min_max_age" ]]; then
         return 1
     fi
     
     # Check for includeSubDomains if required
-    if [[ "$HSTS_REQUIRE_SUBDOMAINS" == "true" ]]; then
+    local require_subdomains="${HSTS_REQUIRE_SUBDOMAINS:-$REQUIRE_SUBDOMAINS}"
+    if [[ "$require_subdomains" == "true" ]]; then
         if ! echo "$header_value" | grep -qi "includeSubDomains"; then
             return 1
         fi
     fi
     
     # Check for preload if required
-    if [[ "$HSTS_REQUIRE_PRELOAD" == "true" ]]; then
+    local require_preload="${HSTS_REQUIRE_PRELOAD:-$REQUIRE_PRELOAD}"
+    if [[ "$require_preload" == "true" ]]; then
         if ! echo "$header_value" | grep -qi "preload"; then
             return 1
         fi
@@ -376,11 +394,15 @@ get_tomcat_version() {
 # COMPLIANCE TABLE UTILITIES
 # ============================================================================
 
-# Global variables for compliance tracking
-HSTS_COMPLIANCE_TABLE_ROWS=()
+# Global variables for compliance tracking (can be overridden by caller)
+COMPLIANCE_TABLE_ROWS=()
 HSTS_COMPLIANT_COUNT=0
 HSTS_NON_COMPLIANT_COUNT=0
 HSTS_NOT_CONFIGURED_COUNT=0
+# Local aliases for backward compatibility (keep in sync with HSTS_ prefixed versions)
+COMPLIANT_COUNT=0
+NON_COMPLIANT_COUNT=0
+NOT_CONFIGURED_COUNT=0
 
 # Add row to compliance table
 add_table_row() {
@@ -388,17 +410,20 @@ add_table_row() {
     local status="$2"
     local details="$3"
     
-    HSTS_COMPLIANCE_TABLE_ROWS+=("$file|$status|$details")
+    COMPLIANCE_TABLE_ROWS+=("$file|$status|$details")
     
     case "$status" in
         "Compliant")
             HSTS_COMPLIANT_COUNT=$((HSTS_COMPLIANT_COUNT + 1))
+            COMPLIANT_COUNT=$((COMPLIANT_COUNT + 1))
             ;;
         "Non-Compliant")
             HSTS_NON_COMPLIANT_COUNT=$((HSTS_NON_COMPLIANT_COUNT + 1))
+            NON_COMPLIANT_COUNT=$((NON_COMPLIANT_COUNT + 1))
             ;;
         "Not Configured")
             HSTS_NOT_CONFIGURED_COUNT=$((HSTS_NOT_CONFIGURED_COUNT + 1))
+            NOT_CONFIGURED_COUNT=$((NOT_CONFIGURED_COUNT + 1))
             ;;
     esac
 }
@@ -407,7 +432,7 @@ add_table_row() {
 print_compliance_table() {
     local row
     
-    if [[ ${#HSTS_COMPLIANCE_TABLE_ROWS[@]} -eq 0 ]]; then
+    if [[ ${#COMPLIANCE_TABLE_ROWS[@]} -eq 0 ]]; then
         return
     fi
     
@@ -416,7 +441,7 @@ print_compliance_table() {
     printf "%-40s | %-15s | %s\n" "File" "Status" "Details"
     echo "-----------------------------------------+-----------------+-----------------------------------------"
     
-    for row in "${HSTS_COMPLIANCE_TABLE_ROWS[@]}"; do
+    for row in "${COMPLIANCE_TABLE_ROWS[@]}"; do
         IFS='|' read -r file status details <<< "$row"
         local file_basename
         file_basename=$(basename "$file")

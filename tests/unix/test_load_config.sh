@@ -222,8 +222,9 @@ fi
 # Scenario 10: Verify load_config function implementation
 # ---------------------------------------------------------------------------
 write_log "Scenario 10: Verify load_config function source code"
-if grep -q "load_config()" "$SCRIPT_PATH" && grep -A10 "^load_config()" "$SCRIPT_PATH" | grep -q "validate_file_path"; then
-    check_test "Load_Config_Impl_Contains_Validation" "PASS" "load_config function found with path validation"
+LIBRARY_PATH="$SCRIPT_DIR/../../scripts/hsts_common.sh"
+if grep -q "load_config()" "$LIBRARY_PATH" && grep -A10 "^load_config()" "$LIBRARY_PATH" | grep -q "validate_file_path"; then
+    check_test "Load_Config_Impl_Contains_Validation" "PASS" "load_config function found with path validation in shared library"
 else
     check_test "Load_Config_Impl_Contains_Validation" "FAIL" "load_config function implementation issue"
 fi
