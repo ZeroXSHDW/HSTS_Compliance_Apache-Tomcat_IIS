@@ -48,8 +48,10 @@ mkdir -p "$TEST_DIR/conf"
 touch "$TEST_DIR/conf/server.xml"
 touch "$LOG_FILE"
 
-# Create a non-compliant web.xml that would historically trigger confirmation
-cat > "$TEST_DIR/conf/web.xml" << 'EOF'
+# Create a non-compliant web.xml that triggers confirmation prompt
+# This MUST be recreated on each test run because configure mode modifies the file
+create_non_compliant_webxml() {
+    cat > "$TEST_DIR/conf/web.xml" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <web-app version="4.0">
     <filter>
@@ -62,17 +64,148 @@ cat > "$TEST_DIR/conf/web.xml" << 'EOF'
     </filter>
     <filter-mapping>
         <filter-name>HstsHeaderFilter</filter-name>
-        <url-pattern>/*</filter-pattern>
+        <url-pattern>/*</url-pattern>
     </filter-mapping>
 </web-app>
 EOF
+}
+
+# Helper to run configure mode with input simulation
+# Usage: run_configure_with_input "input_string"
+run_configure_with_input() {
+    local input="$1"
+    local log_file="$2"
+    create_non_compliant_webxml  # Recreate non-compliant file for each test
+    echo "$input" | "$SCRIPT_PATH" --mode configure --custom-conf="$TEST_DIR/conf" --security-level high --log-file="$log_file" 2>&1
+}
 
 write_log "Starting confirm_configure prompt tests..."
 
+# ============================================================================
+# TEST GROUP 1: Interactive Prompt Response Tests (REQUIRES user input simulation)
+# ============================================================================
+
 # ---------------------------------------------------------------------------
-# Scenario 1: configure with --dry-run succeeds (bypasses confirmation)
+# Test 1.1: User responds "yes" to confirmation prompt
+# Expected: Return 0 (proceed), configure succeeds
 # ---------------------------------------------------------------------------
-write_log "Scenario 1: configure with --dry-run succeeds"
+write_log "Test 1.1: User responds 'yes' to confirmation prompt"
+create_non_compliant_webxml
+output=$(run_configure_with_input "yes" "$TEST_DIR/yes_respond.log")
+exit_code=$?
+if [[ $exit_code -eq 0 ]]; then
+    check_test "Yes_Response_Returns_0" "PASS" "User responded 'yes' and configure succeeded (exit=$exit_code)"
+else
+    check_test "Yes_Response_Returns_0" "FAIL" "User responded 'yes' but configure failed (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 1.2: User responds "y" to confirmation prompt (short form)
+# Expected: Return 0 (proceed), configure succeeds
+# ---------------------------------------------------------------------------
+write_log "Test 1.2: User responds 'y' to confirmation prompt"
+create_non_compliant_webxml
+output=$(run_configure_with_input "y" "$TEST_DIR/y_respond.log")
+exit_code=$?
+if [[ $exit_code -eq 0 ]]; then
+    check_test "Y_Response_Returns_0" "PASS" "User responded 'y' and configure succeeded (exit=$exit_code)"
+else
+    check_test "Y_Response_Returns_0" "FAIL" "User responded 'y' but configure failed (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 1.3: User responds "no" to confirmation prompt
+# Expected: Return 1 (abort), configure fails
+# ---------------------------------------------------------------------------
+write_log "Test 1.3: User responds 'no' to confirmation prompt"
+create_non_compliant_webxml
+output=$(run_configure_with_input "no" "$TEST_DIR/no_respond.log")
+exit_code=$?
+if [[ $exit_code -ne 0 ]]; then
+    check_test "No_Response_Returns_1" "PASS" "User responded 'no' and configure was aborted (exit=$exit_code)"
+else
+    check_test "No_Response_Returns_1" "FAIL" "User responded 'no' but configure still succeeded (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 1.4: User responds "n" to confirmation prompt (short form)
+# Expected: Return 1 (abort), configure fails
+# ---------------------------------------------------------------------------
+write_log "Test 1.4: User responds 'n' to confirmation prompt"
+create_non_compliant_webxml
+output=$(run_configure_with_input "n" "$TEST_DIR/n_respond.log")
+exit_code=$?
+if [[ $exit_code -ne 0 ]]; then
+    check_test "N_Response_Returns_1" "PASS" "User responded 'n' and configure was aborted (exit=$exit_code)"
+else
+    check_test "N_Response_Returns_1" "FAIL" "User responded 'n' but configure still succeeded (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 1.5: User responds "YES" (uppercase)
+# Expected: Return 0 (proceed), configure succeeds (case-insensitive)
+# ---------------------------------------------------------------------------
+write_log "Test 1.5: User responds 'YES' (uppercase)"
+create_non_compliant_webxml
+output=$(run_configure_with_input "YES" "$TEST_DIR/uppercase_yes.log")
+exit_code=$?
+if [[ $exit_code -eq 0 ]]; then
+    check_test "Uppercase_Yes_Returns_0" "PASS" "User responded 'YES' and configure succeeded (exit=$exit_code)"
+else
+    check_test "Uppercase_Yes_Returns_0" "FAIL" "User responded 'YES' but configure failed (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 1.6: First response invalid, second response "yes" (reprompt logic)
+# Expected: Return 0 (proceed), configure succeeds after reprompt
+# ---------------------------------------------------------------------------
+write_log "Test 1.6: Invalid first response, then 'yes'"
+create_non_compliant_webxml
+output=$(run_configure_with_input $'invalid\nyes' "$TEST_DIR/invalid_then_yes.log")
+exit_code=$?
+if [[ $exit_code -eq 0 ]]; then
+    check_test "Invalid_Then_Yes_Returns_0" "PASS" "After invalid response, 'yes' accepted and configure succeeded (exit=$exit_code)"
+else
+    check_test "Invalid_Then_Yes_Returns_0" "FAIL" "After invalid response, 'yes' but configure failed (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 1.7: First response invalid, second response "no" (reprompt logic)
+# Expected: Return 1 (abort), configure fails after reprompt
+# ---------------------------------------------------------------------------
+write_log "Test 1.7: Invalid first response, then 'no'"
+create_non_compliant_webxml
+output=$(run_configure_with_input $'invalid\nno' "$TEST_DIR/invalid_then_no.log")
+exit_code=$?
+if [[ $exit_code -ne 0 ]]; then
+    check_test "Invalid_Then_No_Returns_1" "PASS" "After invalid response, 'no' accepted and configure aborted (exit=$exit_code)"
+else
+    check_test "Invalid_Then_No_Returns_1" "FAIL" "After invalid response, 'no' but configure still succeeded (exit=$exit_code)"
+fi
+
+# ---------------------------------------------------------------------------
+# Test 1.8: Empty response (proceed with warning)
+# Expected: Return 0 (proceed with warning), configure succeeds
+# ---------------------------------------------------------------------------
+write_log "Test 1.8: Empty response (proceed with warning)"
+create_non_compliant_webxml
+output=$(run_configure_with_input "" "$TEST_DIR/empty_respond.log")
+exit_code=$?
+if [[ $exit_code -eq 0 ]]; then
+    check_test "Empty_Response_Returns_0" "PASS" "Empty response and configure succeeded (exit=$exit_code)"
+else
+    check_test "Empty_Response_Returns_0" "FAIL" "Empty response but configure failed (exit=$exit_code)"
+fi
+
+# ============================================================================
+# TEST GROUP 2: Bypass Mechanism Tests
+# ============================================================================
+
+# ---------------------------------------------------------------------------
+# Test 2.1: configure with --dry-run succeeds (bypasses confirmation)
+# ---------------------------------------------------------------------------
+write_log "Test 2.1: configure with --dry-run succeeds (bypass)"
+create_non_compliant_webxml
 output=$("$SCRIPT_PATH" --mode configure --custom-conf="$TEST_DIR/conf" --security-level high --dry-run --log-file="$TEST_DIR/dry_run.log" 2>&1)
 exit_code=$?
 if [[ $exit_code -eq 0 ]]; then
@@ -82,9 +215,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Scenario 2: NON_INTERACTIVE=true env var bypasses confirmation
+# Test 2.2: NON_INTERACTIVE=true env var bypasses confirmation
 # ---------------------------------------------------------------------------
-write_log "Scenario 2: NON_INTERACTIVE=true bypasses confirmation"
+write_log "Test 2.2: NON_INTERACTIVE=true env var bypasses confirmation"
+create_non_compliant_webxml
 export NON_INTERACTIVE=true
 output=$("$SCRIPT_PATH" --mode configure --custom-conf="$TEST_DIR/conf" --security-level high --log-file="$TEST_DIR/non_interactive.log" 2>&1)
 exit_code=$?
@@ -96,9 +230,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Scenario 3: Audit mode (no confirmation prompt needed)
+# Test 2.3: Audit mode (no confirmation prompt needed)
 # ---------------------------------------------------------------------------
-write_log "Scenario 3: Audit mode (no confirmation prompt needed)"
+write_log "Test 2.3: Audit mode (no confirmation prompt needed)"
+create_non_compliant_webxml
 output=$("$SCRIPT_PATH" --mode audit --custom-conf="$TEST_DIR/conf" --security-level high --log-file="$TEST_DIR/audit.log" 2>&1)
 exit_code=$?
 if [[ $exit_code -eq 0 ]] || [[ $exit_code -eq 1 ]]; then
@@ -108,11 +243,10 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Scenario 4: Test that confirm_configure is called in configure mode (via dry-run)
-# The function is called internally and always returns 0 (proceeds).
-# We verify that configure mode completes successfully with --dry-run.
+# Test 2.4: confirm_configure function is called in configure mode with dry-run
 # ---------------------------------------------------------------------------
-write_log "Scenario 4: confirm_configure function is called in configure mode"
+write_log "Test 2.4: confirm_configure function is called in configure mode (dry-run)"
+create_non_compliant_webxml
 output=$("$SCRIPT_PATH" --mode configure --custom-conf="$TEST_DIR/conf" --security-level high --dry-run --log-file="$TEST_DIR/configure_dry.log" 2>&1)
 exit_code=$?
 if [[ $exit_code -eq 0 ]]; then
@@ -126,10 +260,11 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Scenario 5: configure mode without dry-run or NON_INTERACTIVE (normal flow)
-# The confirm_configure function in the script always returns 0, so this should proceed
+# Test 2.5: configure mode without dry-run or NON_INTERACTIVE (normal flow)
+# The confirm_configure function returns 0 in non-interactive/dry-run, so this proceeds
 # ---------------------------------------------------------------------------
-write_log "Scenario 5: configure mode without explicit bypass flags"
+write_log "Test 2.5: configure mode without explicit bypass flags"
+create_non_compliant_webxml
 output=$("$SCRIPT_PATH" --mode configure --custom-conf="$TEST_DIR/conf" --security-level high --log-file="$TEST_DIR/configure_normal.log" 2>&1)
 exit_code=$?
 if [[ $exit_code -eq 0 ]]; then
@@ -139,20 +274,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Scenario 6: Verify confirm_configure function behavior via grep on source
-# The function always returns 0 (proceeds), which we verify by checking the source
+# Test 2.6: Verify confirm_configure function implementation
 # ---------------------------------------------------------------------------
-write_log "Scenario 6: Verify confirm_configure implementation"
-if grep -q "confirm_configure()" "$SCRIPT_PATH" && grep -A3 "confirm_configure()" "$SCRIPT_PATH" | grep -q "return 0"; then
-    check_test "Confirm_Configure_Impl" "PASS" "confirm_configure function found and returns 0 (always proceeds)"
+write_log "Test 2.6: Verify confirm_configure implementation"
+if grep -q "confirm_configure()" "$SCRIPT_PATH" && grep -A50 "confirm_configure()" "$SCRIPT_PATH" | grep -q "read -p"; then
+    check_test "Confirm_Configure_Impl" "PASS" "confirm_configure function found with interactive prompt"
 else
     check_test "Confirm_Configure_Impl" "FAIL" "confirm_configure function implementation not as expected"
 fi
 
 # ---------------------------------------------------------------------------
-# Scenario 7: Test with NON_INTERACTIVE inline form
+# Test 2.7: configure with --non-interactive inline form
 # ---------------------------------------------------------------------------
-write_log "Scenario 7: configure with --non-interactive inline form"
+write_log "Test 2.7: configure with --non-interactive inline form"
+create_non_compliant_webxml
 output=$("$SCRIPT_PATH" --mode configure --custom-conf="$TEST_DIR/conf" --security-level=high --non-interactive --log-file="$TEST_DIR/non_interactive_inline.log" 2>&1)
 exit_code=$?
 if [[ $exit_code -eq 0 ]]; then
