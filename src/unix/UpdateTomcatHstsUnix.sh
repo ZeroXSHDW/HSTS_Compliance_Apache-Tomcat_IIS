@@ -956,7 +956,9 @@ configure_hsts_headers() {
     
     # ATOMIC OPERATION: Use mv for atomic file replacement
     # Create a temp file in the same directory for atomic move
-    local temp_atomic="${config_path}.tmp.$$"
+    local temp_atomic
+    temp_atomic=$(mktemp "${config_path}.XXXXXX") || { log_message "ERROR: cannot create temporary file for $config_path"; return 1; }
+    chmod 600 "$temp_atomic"
     
     if cp "$temp_file" "$temp_atomic" 2>/dev/null; then
         # Restore original permissions before atomic move
