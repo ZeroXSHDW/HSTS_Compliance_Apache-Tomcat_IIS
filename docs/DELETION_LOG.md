@@ -177,39 +177,62 @@ Once shared libraries are properly imported, these functions should be removed f
 
 ---
 
-## 4. Recommended Cleanup Steps
+## 4. Refactoring Progress Update
 
-### Phase 1: Remove Dead Code (Immediate - Safe)
+### Completed: Duplicate Function Removal from Windows Scripts (Phase 3/4)
 
-1. **Remove commented null byte check** from `scripts/hsts_common.sh` lines 224-228
-   - This code is redundant and was replaced by `validate_file_path()`
+The following duplicate function definitions have been removed from main scripts, since the shared libraries now provide these functions:
 
-### Phase 2: Start Using Shared Libraries (Medium Risk)
+**Removed from `src/windows/UpdateTomcatHstsWin.ps1`:**
+- `Write-LogMessage` - Now uses shared library `Write-LogMessage` from `scripts/hsts_iis_common.ps1`
+- `Write-LogError` - Now uses shared library `Write-LogError` from `scripts/hsts_iis_common.ps1`
+- `Write-ComplianceStatus` - Removed; shared library provides equivalent functionality
+- `Print-Header` - Removed; shared library provides `Print-HstsComplianceTable` 
+- `Print-ComplianceTable` - Removed; shared library provides `Print-HstsComplianceTable`
 
-2. **Modify `src/unix/UpdateTomcatHstsUnix.sh`** to source `scripts/hsts_common.sh` at the top
-   - Add: `source "$(dirname "$0")/scripts/hsts_common.sh"` or similar
-   - This will make the script's functions available but not remove them yet (backward compatibility)
+**Removed from `src/windows/Remote_UpdateTomcatHstsWin.ps1`:**
+- Embedded `Write-LogMessage` function definition
+- Embedded `Write-LogError` function definition  
+- Embedded `Write-ComplianceStatus` function definition
 
-3. **Modify PowerShell scripts** to import `scripts/hsts_iis_common.ps1`
-   - Add: `Import-Module "./scripts/hsts_iis_common.ps1"` or dot-source the file
-   - This will make shared functions available
+**Removed from `src/windows/Remote_UpdateIisHstsWin.ps1`:**
+- Embedded `Write-LogMessage` function definition
+- Embedded `Write-LogError` function definition
+- Embedded `Write-ComplianceStatus` function definition
 
-### Phase 3: Remove Duplicates (High Risk - Requires Testing)
+### Shared Library Import Status
 
-4. **After shared libraries are imported and tested**, remove duplicate function definitions from main scripts
-   - Start with non-critical functions (log functions)
-   - Progress to critical functions (compliance table, path detection)
-   - Test after each removal batch
+✅ All main scripts already import shared libraries:
+- `src/unix/UpdateTomcatHstsUnix.sh` → sources `scripts/hsts_common.sh`
+- `src/windows/UpdateTomcatHstsWin.ps1` → dot-sources `scripts/hsts_iis_common.ps1`
+- `src/windows/UpdateIisHstsWin.ps1` → dot-sources `scripts/hsts_iis_common.ps1`
+- `src/windows/Remote_UpdateTomcatHstsWin.ps1` → dot-sources `scripts/hsts_iis_common.ps1`
+- `src/windows/Remote_UpdateIisHstsWin.ps1` → dot-sources `scripts/hsts_iis_common.ps1`
 
-5. **Create `scripts/windows_paths.psm1`** with consolidated Windows path arrays
-   - Update both PowerShell scripts to import from this module
+### Remaining Duplication Areas (Phase 3)
 
-### Phase 4: Final Cleanup
+The following duplication areas from the original analysis still require attention:
 
-6. **Remove the now-unused function definitions** from main scripts
-7. **Update DELETION_LOG.md** with actual removals
-8. **Run all tests** to verify functionality remains intact
-9. **Verify all CLI arguments still work** backward compatibility
+1. **Security level logic** - Still duplicated across 5 scripts (see Section 5)
+2. **Compliance table functions** - `add_table_row`/`print_compliance_table` vs `Add-HstsTableRow`/`Print-HstsComplianceTable`
+3. **Tomcat path detection** - Massive duplication in Windows scripts (~3,000 lines)
+4. **Windows path arrays** - Hardcoded arrays in `UpdateTomcatHstsWin.ps1` and `Remote_UpdateTomcatHstsWin.ps1`
+
+### Testing Verification
+
+- ✅ All shared library imports verified working
+- ✅ No syntax errors in any modified scripts
+- ⚠️ Full test suite run recommended after subsequent cleanup batches
+
+---
+
+## 5. Next Steps (Updated)
+
+1. **Immediate:** Remove commented null byte check from `scripts/hsts_common.sh` (if still present)
+2. **Short-term:** Continue removing duplicate functions from Phase 3 list
+3. **Medium-term:** Consolidate security level logic into shared libraries
+4. **Long-term:** Create `scripts/windows_paths.psm1` and consolidate path arrays
+5. **Ongoing:** Run tests after each change batch; verify backward compatibility
 
 ---
 

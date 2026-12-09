@@ -6,6 +6,19 @@
 # Source shared PowerShell library for common HSTS functions
 . ./scripts/hsts_iis_common.ps1
 
+# Initialize shared library logging variables (if not already set)
+if (-not $HstsLogFile) {
+    if ($env:TEMP) {
+        $HstsLogFile = Join-Path $env:TEMP "IisHsts_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
+    }
+    else {
+        $HstsLogFile = "/tmp/IisHsts_$(Get-Date -Format 'yyyyMMdd_HHmmss').log"
+    }
+}
+if (-not $HstsQuiet) { $HstsQuiet = $false }
+# Map main script variables to shared library variables for logging functions
+$HstsQuiet = $Quiet
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $false)]
@@ -161,144 +174,6 @@ catch {
         Write-Host "WARNING: Still cannot create log file. Console only."
         $LogFile = $null
     }
-}
-
-# Function: Log message (always logs to file, console optionally in non-quiet mode)
-function Write-LogMessage {
-    param(
-        [string]$Message,
-        [string]$Color = "White",
-        [switch]$NoNewline = $false
-    )
-    
-    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    $logEntry = "[$timestamp] $Message"
-    
-    # Always log to file if configured (for audit trails)
-    if ($LogFile) {
-        try {
-            Add-Content -Path $LogFile -Value $logEntry -ErrorAction SilentlyContinue
-        }
-        catch {
-            # Silently fail if log file cannot be written
-        }
-    }
-    
-    # Print to console only if not in quiet mode
-    if (-not $Quiet) {
-        if ($NoNewline) {
-            Write-Host $Message -ForegroundColor $Color -NoNewline
-        }
-        else {
-            Write-Host $Message -ForegroundColor $Color
-        }
-    }
-}
-
-# Function: Log error message
-function Write-LogError {
-    param(
-        [string]$Message
-    )
-    
-    Write-LogMessage "ERROR: $Message" -Color Red
-}
-
-# Function: Write compliance status with color
-function Write-ComplianceStatus {
-    param(
-        [string]$FilePath,
-        [string]$Status,
-        [string]$Details = ""
-    )
-    
-    $fileName = Split-Path $FilePath -Leaf
-    
-    switch ($Status) {
-        "COMPLIANT" {
-            Write-Host "  " -NoNewline
-            Write-Host "[PASS]" -ForegroundColor Green -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [COMPLIANT]" -ForegroundColor Green -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray } else { Write-Host "" }
-        }
-        "NOT_CONFIGURED" {
-            Write-Host "  " -NoNewline
-            Write-Host "[FAIL]" -ForegroundColor Red -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [NOT CONFIGURED]" -ForegroundColor Red -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray } else { Write-Host "" }
-        }
-        "WEAK" {
-            Write-Host "  " -NoNewline
-            Write-Host "[WARN]" -ForegroundColor Yellow -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [WEAK]" -ForegroundColor Yellow -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray } else { Write-Host "" }
-        }
-        "NON_COMPLIANT" {
-            Write-Host "  " -NoNewline
-            Write-Host "[FAIL]" -ForegroundColor Red -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [NON-COMPLIANT]" -ForegroundColor Red -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray } else { Write-Host "" }
-        }
-        "SUCCESS" {
-            Write-Host "  " -NoNewline
-            Write-Host "[PASS]" -ForegroundColor Green -NoNewline
-            Write-Host " $fileName" -NoNewline
-            Write-Host " [CONFIGURED]" -ForegroundColor Green -NoNewline
-            if ($Details) { Write-Host " - $Details" -ForegroundColor Gray } else { Write-Host "" }
-        }
-    }
-}
-
-# Function: Print header for output
-function Print-Header {
-    param(
-        [string]$TomcatVersion = "",
-        [string]$ConfigPath = ""
-    )
-    
-    $hostnameLength = $Hostname.Length
-    $padding = [Math]::Max(0, 80 - $hostnameLength)
-    $leftPad = [Math]::Floor($padding / 2)
-    $rightPad = $padding - $leftPad
-    $headerLine = ('#' * $leftPad) + $Hostname + ('#' * $rightPad)
-    
-    Write-Host "Checking Tomcat HSTS Configuration..."
-    Write-Host $headerLine
-    Write-Host "Execution Time: $Timestamp"
-    Write-Host "HOSTNAME: $Hostname"
-    if ($TomcatVersion) { Write-Host "Tomcat Version: $TomcatVersion" }
-    if ($ConfigPath) { Write-Host "Config Path: $ConfigPath" }
-    Write-Host "==========================="
-}
-
-# Function: Print compliance table
-function Print-ComplianceTable {
-    if ($script:ComplianceTableRows.Count -eq 0) {
-        return
-    }
-    
-    Write-Host ""
-    Write-Host "HSTS Compliance Results:"
-    Write-Host ("{0,-40} | {1,-15} | {2}" -f "File", "Status", "Details")
-    Write-Host ("{0,-40}-+-{1,-15}-+-{2}" -f ('-' * 40), ('-' * 15), ('-' * 40))
-    
-    foreach ($row in $script:ComplianceTableRows) {
-        $fileName = Split-Path $row.File -Leaf
-        if ($fileName.Length -gt 40) { $fileName = $fileName.Substring(0, 37) + "..." }
-        $status = $row.Status
-        if ($status.Length -gt 15) { $status = $status.Substring(0, 12) + "..." }
-        $details = $row.Details
-        if ($details.Length -gt 40) { $details = $details.Substring(0, 37) + "..." }
-        
-        Write-Host ("{0,-40} | {1,-15} | {2}" -f $fileName, $status, $details)
-    }
-    
-    Write-Host ""
-    Write-Host "==========================="
 }
 
 # Print header based on mode
