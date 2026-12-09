@@ -1821,10 +1821,14 @@ main() {
                     usage
                 fi
                 LOG_FILE="$2"
+                # Also set HSTS_LOG_FILE for the shared library's log_message function
+                HSTS_LOG_FILE="$LOG_FILE"
                 shift 2
                 ;;
             --log-file=*)
                 LOG_FILE="${1#*=}"
+                # Also set HSTS_LOG_FILE for the shared library's log_message function
+                HSTS_LOG_FILE="$LOG_FILE"
                 shift
                 ;;
             --non-interactive|--non_interactive)
