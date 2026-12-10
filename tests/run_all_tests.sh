@@ -155,6 +155,20 @@ else
     log_test_result "Report_File_Output" "FAIL" "Report file test script not found"
 fi
 
+# Test 2h: Backup/Restore Test
+echo ""
+echo "Running Test 2h: Backup/Restore Test..."
+if [[ -f "$PROJECT_ROOT/tests/unix/test_backup_restore.sh" ]]; then
+    chmod +x "$PROJECT_ROOT/tests/unix/test_backup_restore.sh"
+    if cd "$PROJECT_ROOT/tests/unix" && ./test_backup_restore.sh > "$TEST_RESULTS_DIR/backup_restore_$TIMESTAMP.log" 2>&1; then
+        log_test_result "Backup_Restore" "PASS" "All backup/restore tests completed successfully"
+    else
+        log_test_result "Backup_Restore" "FAIL" "Backup/restore tests failed - check log: $TEST_RESULTS_DIR/backup_restore_$TIMESTAMP.log"
+    fi
+else
+    log_test_result "Backup_Restore" "FAIL" "Backup/restore test script not found"
+fi
+
 # Test 3: Example Files Validation
 echo ""
 echo "Running Test 3: Example Files Validation..."

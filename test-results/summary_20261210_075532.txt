@@ -1,0 +1,7 @@
+HSTS Compliance Suite - Test Results
+=====================================
+Timestamp: 20261210_075532
+Total Tests: 23
+Passed: 20
+Failed: 3
+Success Rate: 86%
