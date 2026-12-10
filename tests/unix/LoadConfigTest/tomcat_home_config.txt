@@ -1,1 +1,0 @@
-TOMCAT_HOME=/var/lib/tomcat9

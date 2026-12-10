@@ -1,3 +1,0 @@
-CATALINA_BASE=/opt/tomcat9
-CATALINA_HOME=/opt/tomcat9
-JAVA_OPTS=-Xmx2g
