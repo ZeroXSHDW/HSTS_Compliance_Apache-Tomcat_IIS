@@ -228,7 +228,7 @@ The following duplication areas from the original analysis still require attenti
 
 ## 5. Next Steps (Updated)
 
-1. **Immediate:** Remove commented null byte check from `scripts/hsts_common.sh` (if still present)
+1. **Immediate:** Remove commented null byte check from `scripts/hsts_common.sh` lines 224-228 - **verified removed**
 2. **Short-term:** Continue removing duplicate functions from Phase 3 list
 3. **Medium-term:** Consolidate security level logic into shared libraries
 4. **Long-term:** Create `scripts/windows_paths.psm1` and consolidate path arrays
