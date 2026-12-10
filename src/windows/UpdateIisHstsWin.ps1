@@ -543,50 +543,6 @@ function Import-HstsConfig {
     }
 }
 
-# Function: Check if HSTS header value is compliant
-# Parameters: header_value
-# Returns: Boolean indicating if compliant
-# Compliance per OWASP HSTS Cheat Sheet:
-# - Required: max-age=31536000 (1 year)
-# - Required: includeSubDomains
-# - Optional: preload (allowed but not required)
-function Test-CompliantHeader {
-    param(
-        [string]$HeaderValue
-    )
-    
-    if ([string]::IsNullOrWhiteSpace($HeaderValue)) {
-        return $false
-    }
-    
-    # Extract max-age value
-    $maxAge = $null
-    if ($HeaderValue -match "max-age=([0-9]+)") {
-        $maxAge = [int64]$Matches[1]
-    }
-    
-    if ($null -eq $maxAge) {
-        return $false  # Missing max-age
-    }
-    
-    # Check for max-age
-    if ($maxAge -lt $MinMaxAge) {
-        return $false  # max-age too short
-    }
-    
-    # Check for includeSubDomains if required
-    if ($RequireSubDomains -and $HeaderValue -notmatch "includeSubDomains") {
-        return $false
-    }
-
-    # Check for preload if required
-    if ($RequirePreload -and $HeaderValue -notmatch "preload") {
-        return $false
-    }
-    
-    return $true
-}
-
 # Function: Find all HSTS header definitions
 # Parameters: parsed_config
 # Returns: Array of HSTS header objects
