@@ -86,24 +86,37 @@ function Set-HstsSecurityLevel {
             $script:MinMaxAge = 31536000
             $script:RequireSubDomains = $false
             $script:RequirePreload = $false
+            # Also set non-prefixed versions for backward compatibility with scripts that don't use $script: prefix
+            $MinMaxAge = 31536000
+            $RequireSubDomains = $false
+            $RequirePreload = $false
         }
         "high" {
             $script:HstsSecurityLevel = "high"
             $script:MinMaxAge = 31536000
             $script:RequireSubDomains = $true
             $script:RequirePreload = $false
+            $MinMaxAge = 31536000
+            $RequireSubDomains = $true
+            $RequirePreload = $false
         }
         "veryhigh" {
             $script:HstsSecurityLevel = "veryhigh"
             $script:MinMaxAge = 31536000
             $script:RequireSubDomains = $true
             $script:RequirePreload = $true
+            $MinMaxAge = 31536000
+            $RequireSubDomains = $true
+            $RequirePreload = $true
         }
         "maximum" {
             $script:HstsSecurityLevel = "maximum"
             $script:MinMaxAge = 63072000
             $script:RequireSubDomains = $true
             $script:RequirePreload = $true
+            $MinMaxAge = 63072000
+            $RequireSubDomains = $true
+            $RequirePreload = $true
         }
         default {
             Write-LogError "Invalid security level: $Level"
@@ -111,10 +124,15 @@ function Set-HstsSecurityLevel {
         }
     }
     
-    # Build recommended HSTS string
+    # Build recommended HSTS string (script-scoped)
     $script:RecommendedHsts = "max-age=$($script:MinMaxAge)"
     if ($script:RequireSubDomains) { $script:RecommendedHsts += "; includeSubDomains" }
     if ($script:RequirePreload) { $script:RecommendedHsts += "; preload" }
+    
+    # Also build non-prefixed version (for backward compatibility)
+    $RecommendedHsts = "max-age=$MinMaxAge"
+    if ($RequireSubDomains) { $RecommendedHsts += "; includeSubDomains" }
+    if ($RequirePreload) { $RecommendedHsts += "; preload" }
     
     return $true
 }

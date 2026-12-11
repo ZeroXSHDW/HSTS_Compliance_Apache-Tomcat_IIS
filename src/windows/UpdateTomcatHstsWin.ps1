@@ -88,56 +88,11 @@ $Hostname = $env:COMPUTERNAME
 if ($IsMacOS -or $IsLinux) { $Hostname = hostname }
 if (-not $Hostname) { $Hostname = "localhost" }
 
-# Security Level Definitions
-$MinMaxAge = 31536000
-$RequireSubDomains = $true
-$RequirePreload = $false
-
-switch ($SecurityLevel.ToLower()) {
-    "1" {
-        $SecurityLevel = "basic"
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $false
-        $RequirePreload = $false
-    }
-    "basic" {
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $false
-        $RequirePreload = $false
-    }
-    "2" {
-        $SecurityLevel = "high"
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $false
-    }
-    "high" {
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $false
-    }
-    "3" {
-        $SecurityLevel = "veryhigh"
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
-    "veryhigh" {
-        $MinMaxAge = 31536000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
-    "4" {
-        $SecurityLevel = "maximum"
-        $MinMaxAge = 63072000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
-    "maximum" {
-        $MinMaxAge = 63072000
-        $RequireSubDomains = $true
-        $RequirePreload = $true
-    }
+# Security Level - use shared library function from hsts_iis_common.ps1
+# This sets: $MinMaxAge, $RequireSubDomains, $RequirePreload, $SecurityLevel, and $RecommendedHsts
+if (-not (Set-HstsSecurityLevel -Level $SecurityLevel)) {
+    Write-LogError "Invalid security level: $SecurityLevel"
+    exit 1
 }
 
 $RecommendedHsts = "max-age=$MinMaxAge"
