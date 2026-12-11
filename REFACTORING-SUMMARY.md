@@ -41,7 +41,7 @@ Unix/Linux shell common functions:
 - `get_tomcat_version` — version extraction from RELEASE-NOTES/version.sh
 - `get_file_permissions` / `get_file_ownership` / `get_selinux_context` / `restore_file_metadata`
 
-### 2. `scripts/hsts_iis_common.ps1` (231 lines)
+### 2. `scripts/hsts_iis_common.ps1` (330 lines)
 Windows/IIS PowerShell common functions:
 - `Write-LogMessage` / `Write-LogError` — colored console + file logging
 - `Set-HstsSecurityLevel` / `Get-RecommendedHsts` — 4-level security model
@@ -50,12 +50,14 @@ Windows/IIS PowerShell common functions:
 - `Test-ValidFilePath` — path traversal prevention
 - `Test-ValidXml` — XML document validation
 - `Add-HstsTableRow` / `Print-HstsComplianceTable` — consistent formatting
+- `Print-Header` — legacy header output (Tomcat/IIS compatibility wrapper)
+- `Write-ComplianceStatus` — individual file status display
 
 ## Refactoring Impact
 
 | Metric | Before | After |
 |--------|--------|-------|
-| Shared utility lines | 0 | 715+ |
+| Shared utility lines | 0 | 715+ (shell) + 330 (PowerShell) |
 | Duplicated code eliminated | ~8,300 lines | Consolidated to libraries |
 | Security level consistency | Manual, error-prone | Single source of truth |
 | OWASP compliance | Variable | Guaranteed per cheat sheet |
@@ -123,6 +125,18 @@ All tests pass successfully including:
 - Custom path deduplication test (`Custom_Conf_Deduplication`)
 - Jakarta namespace handling (`Jakarta_Non_Compliant_HSTS`)
 - All edge cases and integration tests
+
+## Bug Fixes Applied
+
+**Critical:** Added missing shared library functions that were being called but not defined:
+- `Print-Header` — provides consistent header formatting for Tomcat and IIS tools
+- `Write-ComplianceStatus` — displays individual file compliance status in audit/configure mode
+
+These functions were missing from `scripts/hsts_iis_common.ps1` but were being called by:
+- `src/windows/UpdateTomcatHstsWin.ps1` 
+- `src/windows/UpdateIisHstsWin.ps1`
+- `src/windows/Remote_UpdateTomcatHstsWin.ps1` (embedded ScriptBlock)
+- `src/windows/Remote_UpdateIisHstsWin.ps1` (embedded ScriptBlock)
 
 ## Security Features Preserved
 

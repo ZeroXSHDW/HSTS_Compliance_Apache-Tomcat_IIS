@@ -1,5 +1,18 @@
 # Code Deletion Log
 
+## [2026-12-11] Fix Missing Shared Library Functions
+
+**Critical Bug Fixed:** The scripts `src/windows/UpdateTomcatHstsWin.ps1` and `src/windows/UpdateIisHstsWin.ps1` were calling functions (`Write-ComplianceStatus` and `Print-Header`) that did NOT exist in the shared library `scripts/hsts_iis_common.ps1`.
+
+**Actions Taken:**
+- ✅ Added `Print-Header` function to `scripts/hsts_iis_common.ps1` (lines 283-308)
+- ✅ Added `Write-ComplianceStatus` function to `scripts/hsts_iis_common.ps1` (lines 310-330)
+- ✅ These functions now provide consistent formatting across all PowerShell scripts
+
+**Impact:** These additions fix broken script execution where functions were missing. The shared library now provides all necessary utility functions.
+
+---
+
 ## [2026-12-06] Code Cleanup Analysis Session - Subagent Report
 
 This document tracks the code cleanup opportunities identified in this repository. **Note:** This document records analysis findings - items marked for removal should be reviewed before actual deletion.

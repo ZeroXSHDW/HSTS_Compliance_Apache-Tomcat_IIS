@@ -279,3 +279,52 @@ function Print-HstsComplianceTable {
     Write-Host ""
     Write-Host "==========================="
 }
+
+# Print header for Tomcat/IIS compliance tool (legacy compatibility wrapper)
+function Print-Header {
+    param(
+        [string]$TomcatVersion = "",
+        [string]$IisVersion = "",
+        [string]$ConfigPath = ""
+    )
+    
+    Write-Host ""
+    Write-Host "+------------------------------------------------------------------------------+" -ForegroundColor Cyan
+    Write-Host "|                      HSTS COMPLIANCE TOOL                                    |" -ForegroundColor Cyan
+    Write-Host "+------------------------------------------------------------------------------+" -ForegroundColor Cyan
+    
+    if ($TomcatVersion) {
+        Write-Host "| Tomcat Version: $TomcatVersion".PadRight(79) + "|" -ForegroundColor Cyan
+    }
+    if ($IisVersion) {
+        Write-Host "| IIS Version: $IisVersion".PadRight(79) + "|" -ForegroundColor Cyan
+    }
+    if ($ConfigPath) {
+        Write-Host "| Config Path: $ConfigPath".PadRight(79) + "|" -ForegroundColor Cyan
+    }
+    
+    Write-Host "+------------------------------------------------------------------------------+" -ForegroundColor Cyan
+    Write-Host ""
+}
+
+# Print compliance status for individual file (used in audit/configure mode)
+function Write-ComplianceStatus {
+    param(
+        [string]$FilePath,
+        [string]$Status,
+        [string]$Details
+    )
+    
+    $fileName = Split-Path $FilePath -Leaf
+    $statusColor = switch ($Status) {
+        "COMPLIANT"       { "Green" }
+        "NON_COMPLIANT"   { "Red" }
+        "NOT_CONFIGURED"  { "Yellow" }
+        default           { "White" }
+    }
+    
+    if (-not $HstsQuiet) {
+        Write-Host "  [$Status] $fileName" -ForegroundColor $statusColor
+        Write-Host "  Details: $Details" -ForegroundColor Gray
+    }
+}
