@@ -87,6 +87,7 @@ import json, sys
 data = json.load(sys.stdin)
 data.pop('timestamp', None)
 data.pop('hostname', None)
+data.pop('tested_at', None)
 print(json.dumps(data, sort_keys=True))
 " 2>/dev/null || echo "PARSE_ERROR")
 
@@ -95,6 +96,7 @@ import json, sys
 data = json.load(sys.stdin)
 data.pop('timestamp', None)
 data.pop('hostname', None)
+data.pop('tested_at', None)
 print(json.dumps(data, sort_keys=True))
 " 2>/dev/null || echo "PARSE_ERROR")
 
