@@ -26,6 +26,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Run Bash syntax validation
+        run: |
+          set -euo pipefail
+          echo "Validating Bash syntax for all scripts..."
+          while IFS= read -r -d '' script; do
+            echo "Checking $script"
+            bash -n "$script"
+          done < <(find src/unix -type f -name '*.sh' -print0)
+          while IFS= read -r -d '' script; do
+            echo "Checking $script"
+            bash -n "$script"
+          done < <(find tests/unix -type f -name '*.sh' -print0)
+          echo "All Bash scripts passed syntax validation"
+      
       - name: Run all self-contained Unix HSTS tests
         run: |
           set -euo pipefail
@@ -34,13 +48,30 @@ jobs:
             tests/unix/test_confirm_configure.sh tests/unix/test_report_file.sh \
             tests/unix/test_verification_logic.sh src/unix/UpdateTomcatHstsUnix.sh
           cd tests/unix
+          echo "=== Running test_hsts_unix.sh ==="
           ./test_hsts_unix.sh
+          echo "=== Running test_edge_cases.sh ==="
           ./test_edge_cases.sh
+          echo "=== Running test_inline_args.sh ==="
           ./test_inline_args.sh
+          echo "=== Running test_load_config.sh ==="
           ./test_load_config.sh
+          echo "=== Running test_confirm_configure.sh ==="
           ./test_confirm_configure.sh
+          echo "=== Running test_report_file.sh ==="
           ./test_report_file.sh
+          echo "=== Running test_verification_logic.sh ==="
           ./test_verification_logic.sh
+      
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unix-test-results
+          path: |
+            tests/unix/results/
+            *.log
+          retention-days: 7
 
   windows-tests:
     runs-on: ubuntu-latest
@@ -53,9 +84,18 @@ jobs:
       - name: Run Windows HSTS tests
         run: |
           set -euo pipefail
-          chmod +x tests/windows/test_hsts_win.ps1 tests/windows/verify_enhanced_audit_win.ps1
+          chmod +x tests/windows/test_hsts_win.ps1 tests/windows/verify_enhanced_audit_win.ps1 tests/version_matrix_test.ps1
           pwsh -NoProfile -File tests/windows/test_hsts_win.ps1
           pwsh -NoProfile -File tests/windows/verify_enhanced_audit_win.ps1
+      - name: Upload Windows test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test-results
+          path: |
+            tests/windows/results/
+            *.log
+          retention-days: 7
 
   enhanced-audit-verification:
     runs-on: ubuntu-latest
@@ -67,3 +107,12 @@ jobs:
           chmod +x tests/unix/verify_enhanced_audit_unix.sh src/unix/UpdateTomcatHstsUnix.sh
           cd tests/unix
           ./verify_enhanced_audit_unix.sh
+      
+      - name: Upload audit verification results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: audit-verification-results
+          path: |
+            tests/unix/verify_enhanced_audit_unix.sh.log
+          retention-days: 7

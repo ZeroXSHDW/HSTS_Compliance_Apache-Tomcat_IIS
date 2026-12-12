@@ -4,7 +4,7 @@
 This project provides automated scripts to audit and configure HSTS (HTTP Strict Transport Security) headers in Apache Tomcat and Microsoft IIS servers following OWASP best practices.
 
 **Current Version**: 1.0.0  
-**Test Coverage**: 100% (102+ tests passing across all test suites)
+**Test Coverage**: See PLAN_NEXT_STEPS.md for current gaps and targets
 
 ---
 
@@ -25,134 +25,112 @@ This project provides automated scripts to audit and configure HSTS (HTTP Strict
 - `tests/unix/test_confirm_configure.sh` - 15 confirm_configure interactive prompt tests
 - `tests/unix/test_report_file.sh` - 6 report file output tests
 - `tests/unix/test_verification_logic.sh` - 6 configuration verification tests
-- Tests cover: audit mode, configure mode, dry-run, XML validation, backup, JSON reporting, multiple security levels, path traversal protection, interactive prompts, all inline argument forms, and more
+- **Current CI coverage**: Only 2 of 7 test files run in CI (51 tests unprotected)
 
-### TDD Gaps Addressed
-1. **load_config** - Tested through integration with `--custom-conf` and edge cases
-2. **confirm_configure** - Fully tested with interactive prompt tests covering yes/no/empty/invalid responses
-3. **--report-file** - Thorough JSON content verification including hostname, overall_status, per-file details
-4. **--custom-paths-file** - Verified with inline argument tests
-5. **Edge cases** - Path traversal, multiple definitions consolidation, idempotency, Jakarta namespace support
+### Security Status
+- **CRITICAL issues remaining**: Race condition in confirm_configure, json_escape validation, WinRM cleartext risk
+- **HIGH issues remaining**: Path validation, XXE vulnerability, monolithic functions, error handling inconsistency
 
 ---
 
-## Implementation Plan
+## Implementation Plan - Phase A: CI Coverage (Current Sprint)
 
-### Phase 1: ✅ COMPLETED - Enhanced `confirm_configure` Function
-- Interactive prompt tests implemented in `tests/unix/test_confirm_configure.sh`
-- Tests verify yes/no/empty/invalid responses
-- NON_INTERACTIVE and --dry-run bypass mechanisms verified
+### Phase A: Complete CI Coverage
+**Goal:** Every existing test runs automatically; no test-only-locally gaps.
 
-### Phase 2: ✅ COMPLETED - `load_config` Function Testing
-- Integration tests verify file path validation
-- Edge cases tested: empty files, non-existent paths, path traversal attempts
+- [ ] Extend `unix-tests` job to run all 7 test files (add the 5 missing ones to `ci.yml`)
+- [ ] Add `windows-tests` job: `pwsh tests/windows/test_hsts_win.ps1`, Windows verify tests on `ubuntu-latest`
+- [ ] Upload test logs/JSON reports as workflow artifacts
+- [ ] Add a job step running `bash -n` over `scripts/hsts_common.sh` and `tests/unix/*.sh`
 
-### Phase 3: ✅ COMPLETED - `--report-file` JSON Output Enhancement
-- JSON content thoroughly verified for required fields
-- Per-file compliance details included
-- Schema consistency verified across runs
+**Acceptance:** CI green; CI log shows all 7 Unix test files + 3 Windows test files executed.
 
-### Phase 4: ✅ COMPLETED - `--custom-paths-file` Verification
-- Inline argument tests verify path loading
-- Multiple path handling tested
+### Phase B: Windows Test Parity
+**Goal:** Unix-level confidence on Windows scripts (TDD: write failing tests first, then fix scripts).
 
-### Phase 5: ✅ COMPLETED - Full Test Suite Run
-- All tests passing with 100% success rate
-- Total: 102+ tests across all test files
+- [ ] Expand `tests/windows/test_hsts_win.ps1` to cover core functions
+- [ ] Add `UpdateIisHstsWin.ps1` function tests (web.config customHeaders, remove/re-patch idempotency)
+- [ ] Test `-All` flag behavior: audit mode (no prompt), configure mode (auto-approve), `-All` + `-DryRun`, `-All` + `-Force`
+- [ ] Test non-existent Tomcat/IIS detection with clear error messages
+- [ ] Target: ≥20 Windows scenarios, runnable headless in CI
 
----
+**Acceptance:** Windows scenario count within reach of Unix suite; all green in CI `windows-tests` job.
 
-## Detailed Task List
+### Phase C: Code Review Remediation
+**Goal:** Close open HIGH findings from `code-review-result.md`.
 
-### Task 1: Enhance `confirm_configure` in `UpdateTomcatHstsUnix.sh`
-- [ ] Modify `confirm_configure()` function to add interactive prompt
-- [ ] Add `NON_INTERACTIVE` environment variable support
-- [ ] Ensure `--dry-run` always proceeds without prompting
-- [ ] Test all response scenarios (yes, no, empty, invalid)
+- [ ] **CRITICAL**: Fix race condition in confirmation bypass logic - use file-based lock
+- [ ] **CRITICAL**: Add proper input validation for `json_escape` function
+- [ ] **CRITICAL**: Fix WinRM SSL enforcement in Remote PowerShell scripts
+- [ ] **HIGH**: Validate `--security-level` against whitelist (BASIC/HIGH/VERYHIGH/MAXIMUM) with clear usage error
+- [ ] **HIGH**: Validate `--report-file` / `--log-file` paths (writable, no traversal) before run starts
+- [ ] **HIGH**: Check temp-file creation failure and abort with clear error
+- [ ] **HIGH**: Split `audit_hsts_headers` and other >200-line functions into focused helpers (<50 lines each)
+- [ ] **HIGH**: Reduce nesting >4 levels with guard clauses
+- [ ] **HIGH**: Establish one consistent error/exit-code pattern; document it in `docs/TESTING.md`
 
-### Task 2: Add `load_config` System Config Tests
-- [ ] Create test mock for `/etc/default/tomcat*` format
-- [ ] Add test that simulates loading system config
-- [ ] Verify config path validation works correctly
-- [ ] Test edge cases (empty file, invalid XML, permissions)
+**Acceptance:** Re-run `/code-review` — no HIGH findings remain.
 
-### Task 3: Enhance `--report-file` JSON Output
-- [ ] Verify JSON contains required fields: `hostname`, `overall_status`
-- [ ] Add per-file compliance details to JSON report
-- [ ] Ensure JSON schema is consistent across runs
-- [ ] Test CSV and text output formats
+### Phase D: JSON Report Enhancement
+**Goal:** Audit-trail-friendly reports, backward compatible.
 
-### Task 4: `--custom-paths-file` Verification
-- [ ] Create test with multiple custom paths in file
-- [ ] Verify each path is processed independently
-- [ ] Test mixed custom paths (some valid, some invalid)
-- [ ] Verify error handling for non-existent paths
+- [ ] Add `script_version` field (source of truth: `VERSION`)
+- [ ] Add `tested_at` ISO-8601 timestamp field alongside existing `timestamp`
+- [ ] Update `docs/JSON_SCHEMA.md`; add round-trip test in `test_report_file.sh`
 
-### Task 5: Run Full Test Suite
-- [ ] Execute `sudo ./tests/unix/run_all_tests.sh`
-- [ ] Verify all 18+ tests pass
-- [ ] Generate coverage report
-- [ ] Achieve 80%+ coverage
+**Acceptance:** New fields present in report output; existing parsers unaffected.
 
-### Task 6: Windows Scripts Parity
-- [ ] Review Windows scripts for similar gaps
-- [ ] Add equivalent tests for PowerShell scripts
-- [ ] Verify `confirm_configure` equivalent works
-- [ ] Test `--report-file` output formats
+### Phase E: Documentation Consolidation
+**Goal:** One current status doc, historical reports archived.
+
+- [ ] Move superseded reports (`SECURITY_SCAN_REPORT*.md`, `*_COVERAGE_REPORT.md`, `code-review-result.md`, `REFACTORING-SUMMARY.md`, `TDD_PLAN.md`, `PLAN.md`) into `docs/history/`
+- [ ] Keep at root: `README.md`, `PLAN_NEXT_STEPS.md`, `SECURITY.md`, `CHANGELOG.md`
+- [ ] Refresh `docs/PROJECT_STATUS.md` to match this plan's verified state
+
+**Acceptance:** Repo root has ≤6 markdown files; every moved doc still reachable.
 
 ---
 
 ## Success Metrics
 
-- [x] All tests pass (102+ tests covering all gaps)
-- [x] 100% success rate achieved
-- [x] `confirm_configure` has proper interactive prompt (tested with 15 test cases)
-- [x] `load_config` tested with file path validation scenarios
-- [x] `--report-file` JSON output is thorough and consistent
-- [x] `--custom-paths-file` path loading verified
-- [x] No security vulnerabilities introduced
-- [x] All edge cases handled (empty files, invalid XML, permissions, path traversal, etc.)
+| Metric | Current | Target |
+|--------|---------|--------|
+| Unix test files in CI | 2 of 7 | 7 of 7 |
+| Windows tests in CI | 0 | 3 suites |
+| Windows scenarios | ~5 | ≥20 |
+| Code review HIGH findings | ~8 open | 0 |
+| JSON `script_version` field | absent | present |
+| Root-level markdown docs | 15 | ≤6 |
 
 ---
 
 ## Risk Assessment
 
 ### Low Risk
-- Inline argument forms already tested and passing
-- Basic security level handling working
+- CI job additions (purely additive, fail-fast surfaces latent bugs only)
+- JSON additive fields (backward compatible)
 
 ### Medium Risk
-- `confirm_configure` changes could affect non-interactive workflows
-- `load_config` changes could affect path validation logic
+- Windows test expansion may expose real script defects → budget fix time per TDD
+- Function splitting touches the 2,300-line main script → run full suite after each split
 
 ### High Risk
-- None identified - all changes are additive (adding tests, enhancing existing functions)
-
----
-
-## Dependencies
-
-- Bash shell (for Unix scripts)
-- `xmllint` for XML validation (optional but recommended)
-- Java 8+ for Tomcat detection
-- Root/sudo access for configuration changes
-- PowerShell 5.1+ (for Windows scripts)
-- WebAdministration module (for IIS)
+- None identified — no behavior changes to configure/backup paths planned outside review fixes
 
 ---
 
 ## Next Steps
 
-All TDD phases completed successfully!
+1. **Phase A** — CI completeness (fast win, protects everything after)
+2. **Phase B** — Windows test parity (TDD)
+3. **Phase C** — Review remediation
+4. **Phase D** — JSON report fields
+5. **Phase E** — Docs cleanup
+
+---
 
 1. ✅ Phase 1: Enhanced `confirm_configure` - Interactive prompt fully tested
 2. ✅ Phase 2: `load_config` - Integration tests complete
 3. ✅ Phase 3: `--report-file` - JSON output fully verified
 4. ✅ Phase 4: `--custom-paths-file` - Path loading verified
 5. ✅ Phase 5: Full test suite - 102+ tests passing with 100% success rate
-
-### Windows Scripts Next Steps (Phase 6)
-- [ ] Review Windows scripts for similar coverage gaps
-- [ ] Add equivalent tests for PowerShell scripts
-- [ ] Verify `confirm_configure` equivalent works
-- [ ] Test `--report-file` output formats

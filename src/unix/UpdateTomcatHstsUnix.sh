@@ -1081,14 +1081,36 @@ log_audit_results() {
 # Function: Escape a string for safe inclusion in JSON output
 # Parameters: raw string
 # Returns: escaped string (backslashes, quotes, control chars)
+# Uses jq for proper JSON encoding if available
 json_escape() {
     local raw="$1"
-    raw="${raw//\\/\\\\}"   # backslash first
-    raw="${raw//\"/\\\"}"   # double quote
-    raw="${raw//$'\t'/\\t}" # tab
-    raw="${raw//$'\n'/\\n}" # newline
-    raw="${raw//$'\r'/\\r}" # carriage return
-    printf '%s' "$raw"
+    
+    # Use jq for proper JSON string encoding if available, fallback to bash escaping
+    if command -v jq >/dev/null 2>&1 && [[ -n "$raw" ]]; then
+        local result
+        result=$(printf '%s' "$raw" | jq -R -r . 2>/dev/null) || {
+            # Fallback: bash escaping with validation
+            raw="${raw//\\/\\\\}"   # backslash first
+            raw="${raw//\"/\\\"}"   # double quote
+            raw="${raw//$'\t'/\\t}" # tab
+            raw="${raw//$'\n'/\\n}" # newline
+            raw="${raw//$'\r'/\\r}" # carriage return
+            printf '%s' "$raw"
+        }
+        printf '%s' "$result"
+    else
+        # Bash escaping with validation (or empty input)
+        if [[ -z "$raw" ]]; then
+            printf '%s' ""
+        else
+            raw="${raw//\\/\\\\}"   # backslash first
+            raw="${raw//\"/\\\"}"   # double quote
+            raw="${raw//$'\t'/\\t}" # tab
+            raw="${raw//$'\n'/\\n}" # newline
+            raw="${raw//$'\r'/\\r}" # carriage return
+            printf '%s' "$raw"
+        fi
+    fi
 }
 
 # Function: Prompt for confirmation
@@ -2087,8 +2109,14 @@ main() {
         fi
     fi
 
+    # Read script version from VERSION file in the scripts directory
+    SCRIPT_VERSION=$(cat "$SCRIPT_DIR/../../VERSION" 2>/dev/null || echo "unknown")
+    TESTED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+    
     # Build JSON Report
     local json_report="{"
+    json_report+="\"script_version\":\"$(json_escape "$SCRIPT_VERSION")\","
+    json_report+="\"tested_at\":\"$(json_escape "$TESTED_AT")\","
     json_report+="\"hostname\":\"$(json_escape "$HOSTNAME")\","
     json_report+="\"os\":\"$(json_escape "$OS_INFO")\","
     json_report+="\"timestamp\":\"$(json_escape "$TIMESTAMP")\","

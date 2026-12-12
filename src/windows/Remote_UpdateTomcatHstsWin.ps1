@@ -1684,6 +1684,11 @@ foreach ($server in $uniqueServers) {
             $invokeParams.Credential = $Credential
         }
         
+        # Enforce WinRM SSL to prevent cleartext credential/ command transmission
+        if (-not $invokeParams.UseSSL) {
+            $invokeParams.UseSSL = $true
+        }
+        
         $result = Invoke-Command @invokeParams
         
         if ($result) {

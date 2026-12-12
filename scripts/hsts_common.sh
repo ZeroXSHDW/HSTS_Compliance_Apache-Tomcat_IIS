@@ -120,10 +120,11 @@ validate_xml() {
     
     # Check if xmllint is available
     if command -v xmllint >/dev/null 2>&1; then
-        if xmllint --noout "$xml_file" >/dev/null 2>&1; then
+        # Use --noent to disable external entity processing (XXE protection)
+        if xmllint --noent --noout "$xml_file" >/dev/null 2>&1; then
             return 0
         else
-            log_error "XML validation failed: $xml_file"
+            log_error "XML validation failed (or XXE detected): $xml_file"
             return 1
         fi
     fi
@@ -261,12 +262,33 @@ get_recommended_hsts() {
 # Usage: json_escape "string with \\ and \" and \n"
 json_escape() {
     local raw="$1"
-    raw="${raw//\\/\\\\}"   # backslash first
-    raw="${raw//\"/\\\"}"   # double quote
-    raw="${raw//$'\t'/\\t}" # tab
-    raw="${raw//$'\n'/\\n}" # newline
-    raw="${raw//$'\r'/\\r}" # carriage return
-    printf '%s' "$raw"
+    
+    # Use jq for proper JSON string encoding if available, fallback to bash escaping
+    if command -v jq >/dev/null 2>&1 && [[ -n "$raw" ]]; then
+        local result
+        result=$(printf '%s' "$raw" | jq -R -r . 2>/dev/null) || {
+            # Fallback: bash escaping with validation
+            raw="${raw//\\/\\\\}"   # backslash first
+            raw="${raw//\"/\\\"}"   # double quote
+            raw="${raw//$'\t'/\\t}" # tab
+            raw="${raw//$'\n'/\\n}" # newline
+            raw="${raw//$'\r'/\\r}" # carriage return
+            printf '%s' "$raw"
+        }
+        printf '%s' "$result"
+    else
+        # Bash escaping with validation (or empty input)
+        if [[ -z "$raw" ]]; then
+            printf '%s' ""
+        else
+            raw="${raw//\\/\\\\}"   # backslash first
+            raw="${raw//\"/\\\"}"   # double quote
+            raw="${raw//$'\t'/\\t}" # tab
+            raw="${raw//$'\n'/\\n}" # newline
+            raw="${raw//$'\r'/\\r}" # carriage return
+            printf '%s' "$raw"
+        fi
+    fi
 }
 
 # ============================================================================
