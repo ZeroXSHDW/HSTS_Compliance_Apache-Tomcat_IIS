@@ -19,19 +19,43 @@ jobs:
           while IFS= read -r -d '' script; do
             echo "Checking $script"
             bash -n "$script"
-          done < <(find src/unix -type f -name '*.sh' -print0)
+          done < <(find src/unix -type f -name '*.sh' -print0
+            find tests/unix -type f -name '*.sh' -print0)
 
   unix-tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: Run self-contained Unix HSTS tests
+      - name: Run all self-contained Unix HSTS tests
         run: |
           set -euo pipefail
-          chmod +x tests/unix/test_hsts_unix.sh tests/unix/test_edge_cases.sh src/unix/UpdateTomcatHstsUnix.sh
+          chmod +x tests/unix/test_hsts_unix.sh tests/unix/test_edge_cases.sh \
+            tests/unix/test_inline_args.sh tests/unix/test_load_config.sh \
+            tests/unix/test_confirm_configure.sh tests/unix/test_report_file.sh \
+            tests/unix/test_verification_logic.sh src/unix/UpdateTomcatHstsUnix.sh
           cd tests/unix
           ./test_hsts_unix.sh
           ./test_edge_cases.sh
+          ./test_inline_args.sh
+          ./test_load_config.sh
+          ./test_confirm_configure.sh
+          ./test_report_file.sh
+          ./test_verification_logic.sh
+
+  windows-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install PowerShell
+        uses: microsoft/setup-powershell@v2
+        with:
+          pwsh: latest
+      - name: Run Windows HSTS tests
+        run: |
+          set -euo pipefail
+          chmod +x tests/windows/test_hsts_win.ps1 tests/windows/verify_enhanced_audit_win.ps1
+          pwsh -NoProfile -File tests/windows/test_hsts_win.ps1
+          pwsh -NoProfile -File tests/windows/verify_enhanced_audit_win.ps1
 
   enhanced-audit-verification:
     runs-on: ubuntu-latest
