@@ -203,56 +203,9 @@ backup_config() {
 # SECURITY LVL HELPER FUNCTIONS
 # ============================================================================
 
-# Set security level values based on level string
-# Sets global variables: MIN_MAX_AGE, REQUIRE_SUBDOMAINS, REQUIRE_PRELOAD
-# Usage: set_security_level "high"
-set_security_level() {
-    local level="$1"
-    
-    case "$level" in
-        basic|1)
-            HSTS_SECURITY_LEVEL="basic"
-            HSTS_MIN_MAX_AGE=31536000
-            HSTS_REQUIRE_SUBDOMAINS=false
-            HSTS_REQUIRE_PRELOAD=false
-            ;;
-        high|2)
-            HSTS_SECURITY_LEVEL="high"
-            HSTS_MIN_MAX_AGE=31536000
-            HSTS_REQUIRE_SUBDOMAINS=true
-            HSTS_REQUIRE_PRELOAD=false
-            ;;
-        veryhigh|3)
-            HSTS_SECURITY_LEVEL="veryhigh"
-            HSTS_MIN_MAX_AGE=31536000
-            HSTS_REQUIRE_SUBDOMAINS=true
-            HSTS_REQUIRE_PRELOAD=true
-            ;;
-        maximum|4)
-            HSTS_SECURITY_LEVEL="maximum"
-            HSTS_MIN_MAX_AGE=63072000
-            HSTS_REQUIRE_SUBDOMAINS=true
-            HSTS_REQUIRE_PRELOAD=true
-            ;;
-        *)
-            log_error "Invalid security level: $level"
-            return 1
-            ;;
-    esac
-    
-    # Build recommended HSTS string
-    HSTS_RECOMMENDED_HSTS="max-age=$HSTS_MIN_MAX_AGE"
-    [[ "$HSTS_REQUIRE_SUBDOMAINS" == "true" ]] && HSTS_RECOMMENDED_HSTS="$HSTS_RECOMMENDED_HSTS; includeSubDomains"
-    [[ "$HSTS_REQUIRE_PRELOAD" == "true" ]] && HSTS_RECOMMENDED_HSTS="$HSTS_RECOMMENDED_HSTS; preload"
-    
-    return 0
-}
-
-# Get recommended HSTS header value
-# Usage: get_recommended_hsts
-get_recommended_hsts() {
-    echo "$HSTS_RECOMMENDED_HSTS"
-}
+# Note: Security level handling is done inline in main scripts
+# See UpdateTomcatHstsUnix.sh for inline security level management
+# The set_security_level function was removed as it's not called by any script
 
 # ============================================================================
 # JSON UTILITIES
@@ -478,68 +431,6 @@ print_compliance_table() {
 # FILE PERMISSION UTILITIES
 # ============================================================================
 
-# Get original file permissions (platform-independent)
-get_file_permissions() {
-    local file_path="$1"
-    local perms
-    
-    if command -v stat >/dev/null 2>&1; then
-        # Try GNU stat first (Linux)
-        perms=$(stat -c '%a' "$file_path" 2>/dev/null) || \
-        # Fallback to BSD stat (macOS/BSD)
-        perms=$(stat -f '%A' "$file_path" 2>/dev/null) || true
-    fi
-    
-    echo "$perms"
-}
-
-# Get original file ownership (platform-independent)
-get_file_ownership() {
-    local file_path="$1"
-    local owner
-    
-    if command -v stat >/dev/null 2>&1; then
-        owner=$(stat -c '%U:%G' "$file_path" 2>/dev/null) || \
-        owner=$(stat -f '%Su:%Sg' "$file_path" 2>/dev/null) || true
-    fi
-    
-    echo "$owner"
-}
-
-# Get SELinux context if SELinux is enabled
-get_selinux_context() {
-    local file_path="$1"
-    local context
-    
-    if command -v ls >/dev/null 2>&1; then
-        context=$(ls -Z "$file_path" 2>/dev/null | awk '{print $1}')
-    fi
-    
-    echo "$context"
-}
-
-# Restore file permissions and ownership
-restore_file_metadata() {
-    local file_path="$1"
-    local perms="$2"
-    local owner="$3"
-    local selinux_context="$4"
-    
-    # Restore permissions
-    if [[ -n "$perms" ]]; then
-        chmod "$perms" "$file_path" 2>/dev/null || \
-            log_message "WARNING: Could not restore original permissions ($perms)"
-    fi
-    
-    # Restore ownership (requires root)
-    if [[ -n "$owner" ]] && [[ $EUID -eq 0 ]]; then
-        chown "$owner" "$file_path" 2>/dev/null || \
-            log_message "WARNING: Could not restore original ownership ($owner)"
-    fi
-    
-    # Restore SELinux context
-    if [[ -n "$selinux_context" ]] && command -v chcon >/dev/null 2>&1; then
-        chcon "$selinux_context" "$file_path" 2>/dev/null || \
-            log_message "WARNING: Could not restore SELinux context"
-    fi
-}
+# Note: File permission/ownership/SELinux handling is done inline in main scripts
+# get_file_permissions, get_file_ownership, get_selinux_context, and
+# restore_file_metadata were removed as they are not called by any script

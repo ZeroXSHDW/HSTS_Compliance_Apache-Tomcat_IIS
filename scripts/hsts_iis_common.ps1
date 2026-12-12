@@ -137,10 +137,8 @@ function Set-HstsSecurityLevel {
     return $true
 }
 
-# Get recommended HSTS header value
-function Get-RecommendedHsts {
-    return $script:RecommendedHsts
-}
+# Note: Get-RecommendedHsts was removed as it is not called by any script
+# The $RecommendedHsts global variable set by Set-HstsSecurityLevel is used directly
 
 # ============================================================================
 # COMPLIANCE CHECKING
@@ -274,29 +272,8 @@ function Add-HstsTableRow {
     }
 }
 
-# Print compliance table
-function Print-HstsComplianceTable {
-    if ($script:HstsComplianceTableRows.Count -eq 0) { return }
-    
-    Write-Host ""
-    Write-Host "HSTS Compliance Results:"
-    Write-Host ("{0,-40} | {1,-15} | {2}" -f "File", "Status", "Details")
-    Write-Host ("{0,-40}-+-{1,-15}-+-{2}" -f ('-' * 40), ('-' * 15), ('-' * 40))
-    
-    foreach ($row in $script:HstsComplianceTableRows) {
-        $fileName = Split-Path $row.File -Leaf
-        if ($fileName.Length -gt 40) { $fileName = $fileName.Substring(0, 37) + "..." }
-        $status = $row.Status
-        if ($status.Length -gt 15) { $status = $status.Substring(0, 12) + "..." }
-        $details = $row.Details
-        if ($details.Length -gt 40) { $details = $details.Substring(0, 37) + "..." }
-        
-        Write-Host ("{0,-40} | {1,-15} | {2}" -f $fileName, $status, $details)
-    }
-    
-    Write-Host ""
-    Write-Host "==========================="
-}
+# Note: Print-HstsComplianceTable was removed as it is not called by any script
+# Compliance table output is handled inline in main scripts or via the Add-HstsTableRow function
 
 # Print header for Tomcat/IIS compliance tool (legacy compatibility wrapper)
 function Print-Header {
