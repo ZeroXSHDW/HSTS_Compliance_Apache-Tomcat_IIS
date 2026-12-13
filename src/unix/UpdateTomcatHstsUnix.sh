@@ -1741,26 +1741,41 @@ process_web_xml() {
         # Set CONFIG_PATH for confirm_configure function
         CONFIG_PATH="$web_xml_path"
         
-        # Confirm before configuring (only once for all files)
-        # Use file-based lock instead of process-global variable to prevent race conditions
-        # with concurrent invocations
+        # Confirm before configuring (only once per invocation)
+        # Use file-based lock (mkdir is atomic) in /tmp to prevent concurrent invocations
+        # from both prompting or one proceeding without confirmation
         if [[ "$DRY_RUN" != "true" ]]; then
-            LOCK_FILE="${CONFIG_PATH}.hstslock"
-            if [[ ! -f "${LOCK_FILE}.locked" ]]; then
-                # Acquire lock using mkdir (atomic operation)
-                if mkdir "${LOCK_FILE}.lock" 2>/dev/null; then
-                    trap "rm -rf '${LOCK_FILE}.lock'" EXIT
-                    if ! confirm_configure; then
-                        rm -rf "${LOCK_FILE}.lock"
-                        return 2
-                    fi
-                    # Create marker file to indicate confirmation was given
-                    touch "${LOCK_FILE}.locked"
-                    rm -rf "${LOCK_FILE}.lock"
-                    # Reset trap to avoid double-cleanup
-                    trap - EXIT
+            # Use temp location for lock to avoid permission issues with readonly config dirs
+            local lock_base="/tmp/hstslock.$(basename "${CONFIG_PATH}").$$"
+            local lock_acquired=false
+            local max_wait=10
+            local waited=0
+            
+            # Try to acquire lock, with brief retries if another process holds it
+            while [[ $waited -lt $max_wait ]]; do
+                if mkdir "${lock_base}.lock" 2>/dev/null; then
+                    lock_acquired=true
+                    break
                 fi
+                sleep 1
+                waited=$((waited + 1))
+            done
+            
+            if [[ "$lock_acquired" != "true" ]]; then
+                log_error "Could not acquire lock for ${CONFIG_PATH} - another configuration may be in progress. Please retry."
+                return 2
             fi
+            
+            # We hold the lock; run confirmation
+            trap "rm -rf '${lock_base}.lock'" EXIT
+            if ! confirm_configure; then
+                rm -rf "${lock_base}.lock"
+                trap - EXIT
+                return 2
+            fi
+            # Confirmation received; release lock and proceed
+            rm -rf "${lock_base}.lock"
+            trap - EXIT
         fi
         
         # PRE-FLIGHT: Check system state before making changes (skip for dry-run)
