@@ -45,7 +45,11 @@ log_message() {
     fi
     
     if [[ -n "$HSTS_LOG_FILE" ]]; then
-        echo "$log_entry" >> "$HSTS_LOG_FILE" 2>/dev/null || true
+        if echo "$log_entry" >> "$HSTS_LOG_FILE" 2>/dev/null; then
+            : # Success - log entry written
+        else
+            echo "WARNING: Failed to write to log file: $HSTS_LOG_FILE" >&2
+        fi
     fi
 }
 

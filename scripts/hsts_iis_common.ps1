@@ -42,7 +42,8 @@ function Write-LogMessage {
     # Always log to file if configured (for audit trails)
     if ($HstsLogFile) {
         try {
-            Add-Content -Path $HstsLogFile -Value $logEntry -ErrorAction SilentlyContinue
+            # Write to log file; errors are written to the error stream for caller awareness
+Add-Content -Path $HstsLogFile -Value $logEntry
         }
         catch {
             # Silently fail if log file cannot be written

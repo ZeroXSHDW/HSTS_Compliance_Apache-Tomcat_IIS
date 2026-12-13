@@ -933,10 +933,11 @@ function Invoke-HstsCompliantPatch {
         # Ensure system.webServer section exists (use local-name XPath to avoid dot-in-name issues in XPath 1.0)
         # Create namespace manager if not already available
         if (-not $nsManager) {
+            # IIS web.config does not use Java EE namespaces (ns, javaee, jakartaee).
+            # Use local-name() XPath pattern to avoid namespace issues.
             $nsManager = New-Object System.Xml.XmlNamespaceManager($ParsedConfig.NameTable)
-            $nsManager.AddNamespace("ns", "http://xmlns.jcp.org/xml/ns/javaee")
-            $nsManager.AddNamespace("javaee", "http://xmlns.jcp.org/xml/ns/javaee")
-            $nsManager.AddNamespace("jakartaee", "https://jakarta.ee/xml/ns/jakartaee")
+            # Minimal namespace: only add if downstream XPath queries require it.
+            # For IIS, we use local-name() to avoid namespace conflicts.
         }
         $systemWebServerNode = $ParsedConfig.SelectSingleNode("//*[local-name()='system.webServer']", $nsManager)
         if ($null -eq $systemWebServerNode) {

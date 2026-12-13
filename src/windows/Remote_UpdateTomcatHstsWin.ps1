@@ -191,6 +191,312 @@ foreach ($server in $uniqueServers) {
                 }
             
                 # Auto-detect Tomcat configuration directories
+# Helper: Process custom path arguments
+function Get-CustomPaths {
+    param(
+        [string]$CustomPath,
+        [string[]]$CustomPathsArray,
+        [string]$CustomPathsFile
+    )
+    
+    $allCustomPaths = @()
+    
+    # Add single custom path if provided
+    if ($CustomPath -and (Test-Path $CustomPath)) {
+        $allCustomPaths += $CustomPath
+    }
+    
+    # Add custom paths from array
+    foreach ($path in $CustomPathsArray) {
+        if ($path -and (Test-Path $path)) {
+            $allCustomPaths += $path
+        }
+    }
+    
+    # Add custom paths from file
+    if ($CustomPathsFile) {
+        $filePaths = Get-CustomPathsFromFile -PathsFile $CustomPathsFile
+        foreach ($path in $filePaths) {
+            if ($path -and (Test-Path $path)) {
+                $allCustomPaths += $path
+            }
+        }
+    }
+    
+    # Deduplicate custom paths
+    $allCustomPaths = $allCustomPaths | Select-Object -Unique
+    
+    # Check custom paths first - collect all valid custom paths
+    $validCustomPaths = @()
+    foreach ($customPath in $allCustomPaths) {
+        $serverXml = Join-Path $customPath "server.xml"
+        if (Test-Path $serverXml) {
+            $validCustomPaths += $customPath
+            Write-LogMessage "Found Tomcat configuration at custom path: $customPath"
+        }
+    }
+    
+    # If any valid custom paths were found, return them (don't check auto-detection)
+    if ($validCustomPaths.Count -gt 0) {
+        return $validCustomPaths
+    }
+    
+    return $null
+}
+
+# Helper: Search Tomcat roots recursively for new installations
+function Search-TomcatRoots {
+    param(
+        [array]$tomcatRoots
+    )
+    
+    $possiblePaths = @()
+    
+    foreach ($root in $tomcatRoots) {
+        if (Test-Path $root) {
+            Write-LogMessage "Searching for Tomcat installations in: $root"
+            try {
+                $subDirs = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*Tomcat*" }
+                foreach ($dir in $subDirs) {
+                    $confPath = Join-Path $dir.FullName "conf"
+                    if (Test-Path (Join-Path $confPath "server.xml")) {
+                        if ($possiblePaths -notcontains $confPath) {
+                            $possiblePaths += $confPath
+                            Write-LogMessage "Found Tomcat installation via recursive search: $confPath"
+                        }
+                    }
+                }
+            }
+            catch {
+                Write-LogMessage "Warning: Could not search directory $root - $_"
+            }
+        }
+    }
+    
+    return $possiblePaths
+}
+
+# Helper: Search alternative installation directories
+function Search-AlternativeRoots {
+    param(
+        [array]$alternativeRoots
+    )
+    
+    $possiblePaths = @()
+    
+    foreach ($altRoot in $alternativeRoots) {
+        if (Test-Path $altRoot) {
+            Write-LogMessage "Searching alternative installation root: $altRoot"
+            try {
+                $subDirs = Get-ChildItem -Path $altRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*Tomcat*" -or $_.Name -like "*Apache*" }
+                foreach ($dir in $subDirs) {
+                    $confPath = Join-Path $dir.FullName "conf"
+                    if (Test-Path (Join-Path $confPath "server.xml")) {
+                        if ($possiblePaths -notcontains $confPath) {
+                            $possiblePaths += $confPath
+                            Write-LogMessage "Found Tomcat in alternative directory: $confPath"
+                        }
+                    }
+                }
+            }
+            catch {
+                Write-LogMessage "Warning: Could not search alternative directory $altRoot - $_"
+            }
+        }
+    }
+    
+    return $possiblePaths
+}
+
+# Helper: Scan mapped network drives for Tomcat installations
+function Scan-NetworkDrives {
+    $possiblePaths = @()
+    
+    Write-LogMessage "Checking mapped network drives for Tomcat installations..."
+    try {
+        $networkDrives = Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue | Where-Object { $_.DisplayRoot -like "\\*" }
+        
+        foreach ($drive in $networkDrives) {
+            $driveLetter = $drive.Name
+            Write-LogMessage "Scanning network drive ${driveLetter}: ($($drive.DisplayRoot))"
+            
+            $networkPaths = @(
+                "${driveLetter}:\Program Files\Apache Software Foundation\Tomcat",
+                "${driveLetter}:\Tomcat",
+                "${driveLetter}:\Apache\Tomcat",
+                "${driveLetter}:\Apps\Tomcat",
+                "${driveLetter}:\Applications\Tomcat"
+            )
+            
+            foreach ($netPath in $networkPaths) {
+                if (Test-Path $netPath) {
+                    $subDirs = Get-ChildItem -Path $netPath -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "*Tomcat*" -or $_.Name -match "^\d+\.\d+" }
+                    foreach ($dir in $subDirs) {
+                        $confPath = Join-Path $dir.FullName "conf"
+                        if (Test-Path (Join-Path $confPath "server.xml")) {
+                            if ($possiblePaths -notcontains $confPath) {
+                                $possiblePaths += $confPath
+                                Write-LogMessage "Found Tomcat on network drive: $confPath"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        Write-LogMessage "Warning: Could not query network drives"
+    }
+    
+    return $possiblePaths
+}
+
+# Helper: Check environment variables for Tomcat installation
+function Check-EnvironmentVars {
+    $possiblePaths = @()
+    
+    $catalinaHome = $env:CATALINA_HOME
+    if ($catalinaHome -and (Test-Path $catalinaHome)) {
+        $envConfPath = Join-Path $catalinaHome "conf"
+        if (Test-Path (Join-Path $envConfPath "server.xml")) {
+            if ($possiblePaths -notcontains $envConfPath) {
+                $possiblePaths += $envConfPath
+                Write-LogMessage "Found Tomcat via CATALINA_HOME: $envConfPath"
+            }
+        }
+    }
+    
+    $catalinaBase = $env:CATALINA_BASE
+    if ($catalinaBase -and (Test-Path $catalinaBase)) {
+        $envConfPath = Join-Path $catalinaBase "conf"
+        if (Test-Path (Join-Path $envConfPath "server.xml")) {
+            if ($possiblePaths -notcontains $envConfPath) {
+                $possiblePaths += $envConfPath
+                Write-LogMessage "Found Tomcat via CATALINA_BASE: $envConfPath"
+            }
+        }
+    }
+    
+    return $possiblePaths
+}
+
+# Helper: Check Windows Registry for Tomcat installations
+function Check-Registry {
+    $possiblePaths = @()
+    
+    try {
+        $regPaths = @(
+            "HKLM:\SOFTWARE\Apache Software Foundation\Tomcat",
+            "HKLM:\SOFTWARE\WOW6432Node\Apache Software Foundation\Tomcat"
+        )
+        
+        foreach ($regPath in $regPaths) {
+            if (Test-Path $regPath) {
+                Write-LogMessage "Checking registry path: $regPath"
+                $tomcatVersions = Get-ChildItem -Path $regPath -ErrorAction SilentlyContinue
+                foreach ($version in $tomcatVersions) {
+                    try {
+                        $installPath = (Get-ItemProperty -Path $version.PSPath -Name "InstallPath" -ErrorAction SilentlyContinue).InstallPath
+                        if ($installPath -and (Test-Path $installPath)) {
+                            $regConfPath = Join-Path $installPath "conf"
+                            if (Test-Path (Join-Path $regConfPath "server.xml")) {
+                                if ($possiblePaths -notcontains $regConfPath) {
+                                    $possiblePaths += $regConfPath
+                                    Write-LogMessage "Found Tomcat via registry ($($version.PSChildName)): $regConfPath"
+                                }
+                            }
+                        }
+                    }
+                    catch {
+                        # Ignore errors for individual registry entries
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        Write-LogMessage "Warning: Could not search Windows Registry for Tomcat installations"
+    }
+    
+    return $possiblePaths
+}
+
+# Helper: Check running Java processes via WMI for Tomcat installations
+function Scan-WmiProcesses {
+    $possiblePaths = @()
+    
+    try {
+        Write-LogMessage "Checking running Java processes for Tomcat installations..."
+        $javaProcesses = Get-WmiObject Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" -ErrorAction SilentlyContinue
+        foreach ($process in $javaProcesses) {
+            try {
+                $commandLine = $process.CommandLine
+                if ($commandLine) {
+                    # Look for -Dcatalina.home= or -Dcatalina.base= in command line
+                    if ($commandLine -match '-Dcatalina\.(home|base)=([^"\s]+)') {
+                        $catalinaPath = $Matches[2]
+                        # Remove quotes if present
+                        $catalinaPath = $catalinaPath.Trim('"').Trim("'")
+                        if (Test-Path $catalinaPath) {
+                            $wmiConfPath = Join-Path $catalinaPath "conf"
+                            if (Test-Path (Join-Path $wmiConfPath "server.xml")) {
+                                if ($possiblePaths -notcontains $wmiConfPath) {
+                                    $possiblePaths += $wmiConfPath
+                                    Write-LogMessage "Found Tomcat via running Java process (PID $($process.ProcessId)): $wmiConfPath"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch {
+                # Ignore errors for individual processes
+            }
+        }
+    }
+    catch {
+        Write-LogMessage "Warning: Could not query Java processes via WMI"
+    }
+    
+    return $possiblePaths
+}
+
+# Helper: Check Windows services for Tomcat installations
+function Scan-Services {
+    $possiblePaths = @()
+    
+    try {
+        $tomcatServices = Get-Service -ErrorAction SilentlyContinue | Where-Object { 
+            $_.Name -like "*Tomcat*" -or $_.DisplayName -like "*Tomcat*" 
+        }
+        foreach ($service in $tomcatServices) {
+            try {
+                $servicePath = (Get-WmiObject Win32_Service -Filter "Name='$($service.Name)'" -ErrorAction SilentlyContinue).PathName
+                if ($servicePath) {
+                    # Extract path from service executable path (usually bin\catalina.bat or bin\tomcat9.exe)
+                    $serviceDir = Split-Path $servicePath -Parent
+                    $tomcatHome = Split-Path $serviceDir -Parent
+                    $serviceConfPath = Join-Path $tomcatHome "conf"
+                    if (Test-Path (Join-Path $serviceConfPath "server.xml")) {
+                        if ($possiblePaths -notcontains $serviceConfPath) {
+                            $possiblePaths += $serviceConfPath
+                            Write-LogMessage "Found Tomcat via service '$($service.Name)': $serviceConfPath"
+                        }
+                    }
+                }
+            }
+            catch {
+                # Ignore errors for individual services
+            }
+        }
+    }
+    catch {
+        # Ignore errors if service query fails
+    }
+    
+    return $possiblePaths
+}
+
                 function Get-TomcatConfigPaths {
                     param(
                         [string]$CustomPath,
