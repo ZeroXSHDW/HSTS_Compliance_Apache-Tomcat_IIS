@@ -1084,6 +1084,8 @@ log_audit_results() {
 # Uses jq for proper JSON encoding if available
 json_escape() {
     local raw="$1"
+    # Validate input is a non-empty string
+    [[ -n "$raw" ]] || return 1
     
     # Use jq for proper JSON string encoding if available, fallback to bash escaping
     if command -v jq >/dev/null 2>&1 && [[ -n "$raw" ]]; then
@@ -1740,11 +1742,25 @@ process_web_xml() {
         CONFIG_PATH="$web_xml_path"
         
         # Confirm before configuring (only once for all files)
-        if [[ "$DRY_RUN" != "true" ]] && [[ -z "${CONFIRMED:-}" ]]; then
-            if ! confirm_configure; then
-                return 2
+        # Use file-based lock instead of process-global variable to prevent race conditions
+        # with concurrent invocations
+        if [[ "$DRY_RUN" != "true" ]]; then
+            LOCK_FILE="${CONFIG_PATH}.hstslock"
+            if [[ ! -f "${LOCK_FILE}.locked" ]]; then
+                # Acquire lock using mkdir (atomic operation)
+                if mkdir "${LOCK_FILE}.lock" 2>/dev/null; then
+                    trap "rm -rf '${LOCK_FILE}.lock'" EXIT
+                    if ! confirm_configure; then
+                        rm -rf "${LOCK_FILE}.lock"
+                        return 2
+                    fi
+                    # Create marker file to indicate confirmation was given
+                    touch "${LOCK_FILE}.locked"
+                    rm -rf "${LOCK_FILE}.lock"
+                    # Reset trap to avoid double-cleanup
+                    trap - EXIT
+                fi
             fi
-            CONFIRMED=1
         fi
         
         # PRE-FLIGHT: Check system state before making changes (skip for dry-run)
@@ -1811,6 +1827,11 @@ main() {
                 ;;
             --report-file=*|--report_file=*)
                 REPORT_FILE="${1#*=}"
+                # Validate report-file path
+                validate_file_path "$REPORT_FILE" "report-file" || {
+                    log_error "Invalid report-file path: $REPORT_FILE"
+                    exit 2
+                }
                 shift
                 ;;
             --custom-conf)
@@ -1851,6 +1872,11 @@ main() {
                 LOG_FILE="${1#*=}"
                 # Also set HSTS_LOG_FILE for the shared library's log_message function
                 HSTS_LOG_FILE="$LOG_FILE"
+                # Validate log-file path
+                validate_file_path "$LOG_FILE" "log-file" || {
+                    log_error "Invalid log-file path: $LOG_FILE"
+                    exit 2
+                }
                 shift
                 ;;
             --non-interactive|--non_interactive)

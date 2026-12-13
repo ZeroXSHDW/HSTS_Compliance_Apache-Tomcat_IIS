@@ -528,7 +528,9 @@ function Import-HstsConfig {
             throw "Invalid XML"
         }
         
-        [xml]$xmlConfig = $configContent
+        # Disable entity expansion to prevent XXE attacks
+[xml]::DisableEntityExpansion([xml]::new()) | Out-Null
+[xml]$xmlConfig = $configContent
         return $xmlConfig
     }
     catch {

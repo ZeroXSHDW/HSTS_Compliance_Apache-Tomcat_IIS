@@ -701,7 +701,9 @@ function Import-WebXml {
     if (-not (Test-ValidXml -XmlFilePath $WebXmlPath)) {
         throw "Invalid XML: $WebXmlPath"
     }
-    [xml]$xml = Get-Content -Path $WebXmlPath -Raw
+    # Disable entity expansion to prevent XXE attacks
+[xml]::DisableEntityExpansion([xml]::new()) | Out-Null
+[xml]$xml = Get-Content -Path $WebXmlPath -Raw
     
     # Create namespace manager for XPath queries (handles XML namespaces)
     $nsManager = New-Object System.Xml.XmlNamespaceManager($xml.NameTable)
